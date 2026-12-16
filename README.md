@@ -1,12 +1,10 @@
-<h1 align="center">🎯 CS2 ROUNDCRAFT</h1>
-
 <p align="center">
   <a href="https://seiya058904.github.io/cs2-roundcraft/">
-    <img src="docs/media/readme-hero.svg" width="100%" alt="CS2 Roundcraft illustrated tactical cover featuring five-on-five player markers, a stylized map, and broadcast graphics" />
+    <img src="docs/media/readme-hero.svg" width="100%" alt="CS2 Roundcraft — Two sets of five markers on an illustrative top-down round map." />
   </a>
-  <br>
-  <sub>ORIGINAL TACTICAL ILLUSTRATION · ACTUAL GAMEPLAY CAPTURES BELOW</sub>
 </p>
+
+<h1 align="center">🎯 CS2 ROUNDCRAFT</h1>
 
 <p align="center">
   <strong>Call the round. Read the play. Build the next advantage.</strong>
