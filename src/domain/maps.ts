@@ -47,10 +47,12 @@ export const LEGACY_MAPS: GameMap[] = [
     map('anubis', 'Anubis', ['T 出生点', 'CT 出生点', 'A 包点', 'B 包点', 'A 主道', 'B 主道', '中路', 'A 连接', '运河', '水道', 'B 连接'], [[0, 9, 6], [9, 4, 5], [4, 2, 5], [0, 5, 10], [5, 3, 6], [0, 6, 8], [6, 7, 5], [7, 2, 5], [6, 10, 4], [10, 3, 4], [9, 8, 4], [8, 5, 4], [8, 10, 5], [1, 2, 6], [1, 10, 5]]),
     map('cache', 'Cache', ['T 出生点', 'CT 出生点', 'A 包点', 'B 包点', 'A 大道', 'B 主道', '中路', '公路', '通风管', '车库', 'B 树房'], [[0, 4, 8], [4, 2, 6], [0, 5, 10], [5, 3, 5], [0, 9, 4], [9, 6, 4], [6, 7, 6], [7, 2, 4], [6, 8, 4], [8, 3, 5], [1, 2, 5], [1, 7, 4], [1, 10, 5], [10, 3, 3]])
 ];
-export const BATTLE_ENGINE = 'causal-plans-v7';
+export const PREVIOUS_ATLAS = 'causal-plans-v7';
+export const BATTLE_ENGINE = 'causal-plans-v8';
+export const usesAtlas = (engine?:string) => engine === BATTLE_ENGINE || engine === PREVIOUS_ATLAS;
 export const MAPS = atlas;
 export const mapForEngine = (id: MapId, engine?: string) =>
-    engine === BATTLE_ENGINE ? getMap(id) : LEGACY_MAPS.find(m => m.id === id)!;
+    usesAtlas(engine) ? getMap(id) : LEGACY_MAPS.find(m => m.id === id)!;
 export const mapForRound = (round: Pick<RoundResult, 'map' | 'topology'>) =>
     mapForEngine(round.map, round.topology === 'atlas-1' ? BATTLE_ENGINE : undefined);
 export const getMap = (id: MapId) => { const result = MAPS.find(m => m.id === id); if (!result)

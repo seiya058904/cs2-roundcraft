@@ -1,0 +1,317 @@
+[
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "ancient",
+    "game": "Natus Vincere 16 – 13 Legacy",
+    "key": "NhvIgc6Szk",
+    "source": "https://cs2demo.gg/m/NhvIgc6Szk",
+    "sha256": "4cac09045ee71f20eb9fe23429f7330d5c74fed7f67c71a43adf9cb70a60b5f6",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "ancient",
+    "game": "Natus Vincere 7 – 13 FURIA",
+    "key": "UV9IvQHyBj",
+    "source": "https://cs2demo.gg/m/UV9IvQHyBj",
+    "sha256": "adacdefb5d219ace59bd997d58cbfc1a063455fbfffef81e082b303619c46a5b",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "ancient",
+    "game": "Nemiga 11 – 13 MOUZ",
+    "key": "1PNda2MKps",
+    "source": "https://cs2demo.gg/m/1PNda2MKps",
+    "sha256": "76e0ec98ac20231a8b83121b0baac7e1670280e0b6629645d004f9136f577da1",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "ancient",
+    "game": "G2 13 – 11 Spirit",
+    "key": "WamDlJ8cfm",
+    "source": "https://cs2demo.gg/m/WamDlJ8cfm",
+    "sha256": "461b5690a5d040b2927d112509837ad7d5f24240f111ac590f745ca0ca8b229f",
+    "input": "replay"
+  },
+  {
+    "key": "2394976",
+    "id": "ancient",
+    "game": "natus-vincere-vs-legacy-m2-ancient",
+    "event": "IEM Cologne Major 2026",
+    "source": "https://huggingface.co/datasets/cs2povarchive/cs2-demos/blob/fe6882d760d3946fd6a6734c29f9b7e0566b5cc8/iem_cologne_major_2026/2394976-natus-vincere-vs-legacy-iem-cologne-major/natus-vincere-vs-legacy-m2-ancient.dem",
+    "sha256": "4b153aa1f48cd8a6908dcbb5223b0789bb2afb6ad8579a37e6dbb14eaa540c24",
+    "input": "dem"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "anubis",
+    "game": "Spirit 9 – 13 FUT",
+    "key": "pKSiC08JmU",
+    "source": "https://cs2demo.gg/m/pKSiC08JmU",
+    "sha256": "a3cac43bf18ec74c16842a4c667f69b55b409afd4168913a3e9a6cd28e099d88",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "anubis",
+    "game": "G2 13 – 9 Ninjas in Pyjamas",
+    "key": "rR8pDVbwDa",
+    "source": "https://cs2demo.gg/m/rR8pDVbwDa",
+    "sha256": "655d32112b78effab8308322a7b72279ec3aa0efdba7bde247d0abc2f27ccc54",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "anubis",
+    "game": "Natus Vincere 13 – 11 Vitality",
+    "key": "pBIHU1cu2q",
+    "source": "https://cs2demo.gg/m/pBIHU1cu2q",
+    "sha256": "d16d40cb7bc15b3a8072504d4afdd812c16545ec36ff51fb8c936ae4dda6ee15",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "anubis",
+    "game": "1win 16 – 14 Falcons",
+    "key": "loXs5nsbzg",
+    "source": "https://cs2demo.gg/m/loXs5nsbzg",
+    "sha256": "44a36ab2e4d17fadffd8c53b078960a52a16ee4128053769bb671d4b4a6d6d92",
+    "input": "replay"
+  },
+  {
+    "key": "2395001",
+    "id": "anubis",
+    "game": "spirit-vs-falcons-m1-anubis",
+    "event": "IEM Cologne Major 2026",
+    "source": "https://huggingface.co/datasets/cs2povarchive/cs2-demos/blob/fe6882d760d3946fd6a6734c29f9b7e0566b5cc8/iem_cologne_major_2026/2395001-spirit-vs-falcons-iem-cologne-major/spirit-vs-falcons-m1-anubis.dem",
+    "sha256": "56e408f7ccae2285a037db0f4e9189853ffb06f9d6aa9e7345c3d219a3809c33",
+    "input": "dem"
+  },
+  {
+    "event": "Thunderpick World Championship 2026",
+    "id": "cache",
+    "game": "FURIA 13 – 6 BetBoom",
+    "key": "v21Ci6FU05",
+    "source": "https://cs2demo.gg/m/v21Ci6FU05",
+    "sha256": "9de03266dff25ba412d7823d90bee13e42a5b95b4a1e84ddd8d178d744010512",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "cache",
+    "game": "FUT 4 – 13 Spirit",
+    "key": "JasyK0AwNk",
+    "source": "https://cs2demo.gg/m/JasyK0AwNk",
+    "sha256": "4569ac273b3a2260546e1e28a1fcd2836b0fbdba210182188c568ebe018ee6e2",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "cache",
+    "game": "1win 13 – 11 Vitality",
+    "key": "xwys57zZCX",
+    "source": "https://cs2demo.gg/m/xwys57zZCX",
+    "sha256": "1a6cf5e7b439ddb798e296d6edfb02fe01edb330c1facccff0dd5327ea1d4feb",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "cache",
+    "game": "1win 1 – 13 FURIA",
+    "key": "fYGr0pnBVg",
+    "source": "https://cs2demo.gg/m/fYGr0pnBVg",
+    "sha256": "87d62dd61fefcfe4a7f59376c356fad170899dcea4885cb280d6c3a3ee985b32",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "cache",
+    "game": "Natus Vincere 4 – 13 FURIA",
+    "key": "yEFfLnwd2r",
+    "source": "https://cs2demo.gg/m/yEFfLnwd2r",
+    "sha256": "5a61dcefd0b5bb2c82539bc8a91932e9893a669c27f20f0f3edf57600d2a6bc4",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "dust2",
+    "game": "Aurora 13 – 7 Ninjas in Pyjamas",
+    "key": "Tf59WqBhK4",
+    "source": "https://cs2demo.gg/m/Tf59WqBhK4",
+    "sha256": "553ad4baf298551e62b3ca333ac21e6d2839d21e29a8989b9b63ea9ec537d5ea",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "dust2",
+    "game": "Spirit 8 – 13 FUT",
+    "key": "j26InsBkJo",
+    "source": "https://cs2demo.gg/m/j26InsBkJo",
+    "sha256": "9c888b82c39e9e79928a4083a30d67c80b0ae942a605ad27e6566c8a64943299",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "dust2",
+    "game": "100 Thieves 9 – 13 Aurora",
+    "key": "IGrGrj5dsd",
+    "source": "https://cs2demo.gg/m/IGrGrj5dsd",
+    "sha256": "98db109f5fd9bbc0a4021e7a89d812ab0f1b5872dd3b7f3aca94a2c6bb0136ee",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "dust2",
+    "game": "Aurora 5 – 13 Natus Vincere",
+    "key": "XB1qm6ocDt",
+    "source": "https://cs2demo.gg/m/XB1qm6ocDt",
+    "sha256": "948e2119e943585d6ef4a1979f9272c4c1027913a3c069044cfef44f70fbced5",
+    "input": "replay"
+  },
+  {
+    "key": "2394999",
+    "id": "dust2",
+    "game": "falcons-vs-vitality-m3-dust2",
+    "event": "IEM Cologne Major 2026",
+    "source": "https://huggingface.co/datasets/cs2povarchive/cs2-demos/blob/fe6882d760d3946fd6a6734c29f9b7e0566b5cc8/iem_cologne_major_2026/2394999-falcons-vs-vitality-iem-cologne-major/falcons-vs-vitality-m3-dust2.dem",
+    "sha256": "b1f774854606e9051ee571aae95d02f477103b5e3665c196b3d09a8567e11693",
+    "input": "dem"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "inferno",
+    "game": "1win 13 – 7 Vitality",
+    "key": "9n207SEGMX",
+    "source": "https://cs2demo.gg/m/9n207SEGMX",
+    "sha256": "e43f98dd06bb8e2656055c86eb63f61dce1d79fdacde6c9a62e6e87c4527df60",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "inferno",
+    "game": "FURIA 8 – 13 Natus Vincere",
+    "key": "9KvpsmmDBR",
+    "source": "https://cs2demo.gg/m/9KvpsmmDBR",
+    "sha256": "926881395e93a4b2b7c5be02553bb27cdd63356d0b58f9589836409378044d33",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "inferno",
+    "game": "100 Thieves 6 – 13 MOUZ",
+    "key": "kH582Mhtgs",
+    "source": "https://cs2demo.gg/m/kH582Mhtgs",
+    "sha256": "1b72ce318ef8f9e3f8420d6e6dcaa71df12f78c6944c31c6fabb2270f1849143",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "inferno",
+    "game": "FURIA 13 – 10 Natus Vincere",
+    "key": "7i59LipV5Z",
+    "source": "https://cs2demo.gg/m/7i59LipV5Z",
+    "sha256": "9d19de01f79320f8a0ae08e0e3fb9adc18f29e5c43d018115dd2cf83b8a2bf3b",
+    "input": "replay"
+  },
+  {
+    "key": "2394995",
+    "id": "inferno",
+    "game": "natus-vincere-vs-g2-m2-inferno",
+    "event": "IEM Cologne Major 2026",
+    "source": "https://huggingface.co/datasets/cs2povarchive/cs2-demos/blob/fe6882d760d3946fd6a6734c29f9b7e0566b5cc8/iem_cologne_major_2026/2394995-natus-vincere-vs-g2-iem-cologne-major/natus-vincere-vs-g2-m2-inferno.dem",
+    "sha256": "bda9c407c1a2e1a63eaa9b231cff6549c5dc6cd892770e3fa138744c79e9e166",
+    "input": "dem"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "mirage",
+    "game": "Ninjas in Pyjamas 13 – 9 Aurora",
+    "key": "86d6r2uc6o",
+    "source": "https://cs2demo.gg/m/86d6r2uc6o",
+    "sha256": "f5206743657b77f1c145d7559b1f45f3d96edbe8a0ad518951ee1f7eda35aab1",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "mirage",
+    "game": "Legacy 2 – 13 Natus Vincere",
+    "key": "PIZfYGMjBW",
+    "source": "https://cs2demo.gg/m/PIZfYGMjBW",
+    "sha256": "bad0281db1ce86d2a306e6835abdbe7298f565f59fafe4c9066ae09c53c23a73",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "mirage",
+    "game": "Natus Vincere 13 – 9 Aurora",
+    "key": "Goacrz7E9j",
+    "source": "https://cs2demo.gg/m/Goacrz7E9j",
+    "sha256": "afa65758d838fffad9ff1f966e2dac7b9a8d28b4ed07ea4bc304d4e1193011f3",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "mirage",
+    "game": "FUT 13 – 6 G2",
+    "key": "l9fDec5a9i",
+    "source": "https://cs2demo.gg/m/l9fDec5a9i",
+    "sha256": "7100910abd1d493656a29f38402aa96178edc5037b96478fe9571ebf8e7cd740",
+    "input": "replay"
+  },
+  {
+    "key": "2395002",
+    "id": "mirage",
+    "game": "furia-vs-falcons-m1-mirage",
+    "event": "IEM Cologne Major 2026",
+    "source": "https://huggingface.co/datasets/cs2povarchive/cs2-demos/blob/fe6882d760d3946fd6a6734c29f9b7e0566b5cc8/iem_cologne_major_2026/2395002-furia-vs-falcons-iem-cologne-major/furia-vs-falcons-m1-mirage.dem",
+    "sha256": "04f26f0f092f24fd13e7939dc56e72a3783a61872500b97b09810ed5a2363697",
+    "input": "dem"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "nuke",
+    "game": "Ninjas in Pyjamas 13 – 6 Aurora",
+    "key": "hyEbiE9kms",
+    "source": "https://cs2demo.gg/m/hyEbiE9kms",
+    "sha256": "ecbe3a83e4d42e1afce54aeced8763a7967e12cd37191271f8bcdd7b93f8633f",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "nuke",
+    "game": "Aurora 13 – 11 100 Thieves",
+    "key": "5zsKI27kfv",
+    "source": "https://cs2demo.gg/m/5zsKI27kfv",
+    "sha256": "c961c5b254f55684fae6a0657889dc946310726d956d5710a7878ece8c95e4cb",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "nuke",
+    "game": "Ninjas in Pyjamas 5 – 13 Vitality",
+    "key": "F8H73cNdRU",
+    "source": "https://cs2demo.gg/m/F8H73cNdRU",
+    "sha256": "31fc1ce26a0002665036633e95fb81d96c11758f361b1b523097b6c20e9672aa",
+    "input": "replay"
+  },
+  {
+    "event": "PGL Major Singapore 2026 Stage 2",
+    "id": "nuke",
+    "game": "MOUZ 4 – 13 Nemiga",
+    "key": "djSgfRrqML",
+    "source": "https://cs2demo.gg/m/djSgfRrqML",
+    "sha256": "0024e6f8b84680f5eeed83f39b5a306df0c075fea872e4e77f52bcaad11c3f30",
+    "input": "replay"
+  },
+  {
+    "key": "2394898",
+    "id": "nuke",
+    "game": "vitality-vs-fut-m3-nuke",
+    "event": "IEM Cologne Major 2026",
+    "source": "https://huggingface.co/datasets/cs2povarchive/cs2-demos/blob/fe6882d760d3946fd6a6734c29f9b7e0566b5cc8/iem_cologne_major_2026/2394898-vitality-vs-fut-iem-cologne-major/vitality-vs-fut-m3-nuke.dem",
+    "sha256": "1d69669e959aeab2b6ff513a2fb75cdd600f485f0d62adb9237adb86217ba776",
+    "input": "dem"
+  }
+]

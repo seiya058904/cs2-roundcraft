@@ -1,5 +1,6 @@
 import type { RoundResult } from './types';
 import { clearSight, mapForRound, getZone, sightRange } from './maps';
+import { flightTime } from './proPlay';
 import { ECONOMY, WEAPONS } from './economy';
 export function validateRound(r: RoundResult): string[] {
     const issues: string[] = [];
@@ -22,9 +23,12 @@ export function validateRound(r: RoundResult): string[] {
         weapon: string;
         zone: string;
     }>();
-    const kinds = new Set(['buy', 'position', 'move', 'sight', 'info', 'misread', 'flash', 'smoke', 'fire', 'he', 'blind', 'duel', 'damage', 'kill', 'trade', 'plant', 'defuseStart', 'defuseStop', 'defuse', 'save', 'explode', 'timerEnd', 'roundEnd', 'tactic', 'coachTimeout', 'pickup', 'donation', 'extinguish']);
+    const kinds = new Set(['buy', 'position', 'move', 'sight', 'info', 'misread', 'launch', 'flash', 'smoke', 'fire', 'he', 'blind', 'duel', 'damage', 'kill', 'trade', 'plant', 'defuseStart', 'defuseStop', 'defuse', 'save', 'explode', 'timerEnd', 'roundEnd', 'tactic', 'coachTimeout', 'pickup', 'donation', 'extinguish']);
     check(r.events.filter(e => e.kind === 'roundEnd').length === 1 && r.events.at(-1)?.kind === 'roundEnd', '回合终止事件必须唯一且在最后');
     const hp = new Map(r.initial.map(f => [f.id, 100]));
+    const reactions=new Map<string,{target:string,at:number}>();
+    const pending=new Map<string,RoundResult['events'][number]>();
+    const hits=new Map<string,RoundResult['events'][number]>();
     const killed = new Set<string>();
     const ids = new Set<string>();
     let activeDefuseStart:RoundResult['events'][number]|undefined;
@@ -43,7 +47,14 @@ export function validateRound(r: RoundResult): string[] {
             check(fighterIds.has(e.target), '未知行为目标');
         if (e.zone)
             check(map.zones.some(z => z.id === e.zone), '非法区域');
-        if (['damage', 'kill', 'plant', 'defuseStart', 'defuse', 'duel', 'move', 'pickup', 'flash', 'smoke', 'fire', 'he'].includes(e.kind) && e.actor && e.weapon !== 'fire')
+        const grenade=['flash','smoke','fire','he'].includes(e.kind);
+        const delayed=grenade&&!!e.detail.launch;
+        const parent=hits.get(e.causes[0]);
+        const residual=e.weapon==='HE'&&!!parent&&parent.actor===e.actor&&parent.at===e.at&&
+            ((e.kind==='damage'&&parent.kind==='he'&&parent.zone===e.zone&&!!parent.detail.launch)
+            ||(e.kind==='kill'&&parent.kind==='damage'&&parent.weapon==='HE'));
+        hits.set(e.id,e);
+        if ((grenade||['launch','damage','kill','plant','defuseStart','defuse','duel','move','pickup'].includes(e.kind)) && e.actor && e.weapon !== 'fire'&&!delayed&&!residual)
             check(!killed.has(e.actor), '死者行动');
         if(e.kind==='defuseStart'){
             const plant=r.events.find(x=>e.causes.includes(x.id)&&x.kind==='plant');
@@ -61,11 +72,21 @@ export function validateRound(r: RoundResult): string[] {
             activeDefuseStart=undefined;
         }
         if(e.kind==='defuse'&&activeDefuseStart){check(e.causes.includes(activeDefuseStart.id)&&e.actor===activeDefuseStart.actor,'拆包完成与开始事件不一致');activeDefuseStart=undefined;}
-        if (['flash', 'smoke', 'fire', 'he'].includes(e.kind)) {
+        if(delayed){
+            const key=String(e.detail.launch),source=pending.get(key);
+            check(!!source&&source.actor===e.actor&&source.team===e.team&&source.zone===e.zone&&source.detail.origin===e.detail.origin&&
+                source.detail.landAt===e.at&&source.detail.item===e.kind&&e.causes.includes(key),'落点与出手不匹配');
+            pending.delete(key);
+        }else if (grenade||e.kind==='launch') {
+            if(e.kind==='launch'){
+                const origin=map.zones.find(z=>z.id===e.detail.origin),target=map.zones.find(z=>z.id===e.zone);
+                check(!!origin&&!!target&&!moving.has(e.actor!)&&e.detail.landAt===e.at+flightTime(map,origin.id,target.id,String(e.detail.item)),'道具飞行时间无效');
+                pending.set(e.id,e);
+            }
             check(!!e.actor && !!e.zone && (e.detail.origin===undefined ||
                 e.detail.origin===zones.get(e.actor!) && map.zones.some(z=>z.id===e.detail.origin)), '投掷位置错误');
             const stock = equipment.get(e.actor!)?.utility;
-            const index = stock?.indexOf(e.kind) ?? -1;
+            const index = stock?.indexOf(e.kind==='launch'?String(e.detail.item):e.kind) ?? -1;
             check(index >= 0, '使用了不存在的投掷物');
             if (index >= 0)
                 stock!.splice(index, 1);
@@ -83,12 +104,27 @@ export function validateRound(r: RoundResult): string[] {
             check(Number(e.detail.gapUntil)===Math.min(e.at+2,smoke.get(e.zone)??0)&&Number(e.detail.gapUntil)>e.at,'炸烟时间无效');
             gaps.set(e.zone,Number(e.detail.gapUntil));
         }
+        if(e.kind==='blind'&&e.detail.from){
+            const from=String(e.detail.from),to=zones.get(e.target!);
+            check(parent?.kind==='flash'&&parent.zone===from&&!!to&&e.zone===to&&
+                map.zones.some(z=>z.id===from)&&getZone(map,from).lower===getZone(map,to).lower&&clearSight(map,to,from,smoke,e.at,gaps),'隔断区域非法闪白');
+        }
+        if(e.kind==='info'&&e.actor&&e.target&&e.detail.reactionSeconds!==undefined)
+            reactions.set(e.actor,{target:e.target,at:Number(e.detail.readyAt)});
         if (e.kind === 'duel') {
+            const response=reactions.get(e.actor!);
+            if(e.detail.lastSeen&&response&&response.target===e.target)check(e.at>=response.at,'烟中补枪抢先于反应时间');
             check(equipment.get(e.actor!)?.weapon === e.weapon, '使用未持有的枪械');
             check(!moving.has(e.actor!) && !moving.has(e.target!), '移动途中非法交锋');
             const from = zones.get(e.actor!), to = zones.get(e.target!);
-            if (from && to)
-                check(r.topology?clearSight(map,from,to,smoke,e.at,gaps):sightRange(map, from, to) !== null, '隔断区域非法交锋');
+            if (from && to){
+                if(e.detail.lastSeen){
+                    const last=hits.get(String(e.detail.lastSeen));
+                    check(!!last&&last.kind==='duel'&&!last.detail.lastSeen&&e.causes.includes(last.id)&&last.actor===e.actor&&last.target===e.target&&
+                        last.zone===to&&last.detail.from===from&&e.at>last.at&&e.at-last.at<=2&&sightRange(map,from,to)!==null&&
+                        !clearSight(map,from,to,smoke,e.at,gaps)&&!r.events.slice(r.events.indexOf(last)+1,r.events.indexOf(e)).some(x=>x.kind==='move'&&(x.actor===e.target||x.actor===e.actor)),'穿烟缺少近期接触');
+                }else check(r.topology?clearSight(map,from,to,smoke,e.at,gaps):sightRange(map,from,to)!==null,'隔断区域非法交锋');
+            }
         }
         if (e.kind === 'damage') {
             check(!killed.has(e.target!), '重复伤害死者');
@@ -131,6 +167,7 @@ export function validateRound(r: RoundResult): string[] {
                 equipment.get(e.actor!)!.weapon = e.weapon;
         }
     }
+    for(const x of pending.values()) check(Number(x.detail.landAt)>=time,'道具到时未生效');
     for (const f of r.final) {
         check(f.alive === !killed.has(f.id), '终局存活不符');
         check(f.hp === hp.get(f.id), '终局 HP 不符');

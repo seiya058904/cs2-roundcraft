@@ -68,10 +68,10 @@ for(const width of [390,1240,1280]) test(`replay and kill jumps stay inside the 
     expect(await panel.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
     await expect(page.getByRole('button',{name:'继续下一段'})).toBeInViewport({ratio:1});
   }
-  await page.getByRole('button',{name:'回看 19 秒 flameZ 击杀 molodoy'}).click();
-  await expect(dialog.locator('.field-info')).toContainText('A 上层');
-  await expect(dialog.locator('.map-zone.impact')).toHaveAttribute('data-zone','nuke-2');
-  await expect(dialog.locator('.map-shot')).toHaveCount(0); // Same-room duel.
+  await page.getByRole('button',{name:'回看 13 秒 molodoy 击杀 flameZ'}).click();
+  await expect(dialog.locator('.field-info')).toContainText('A 上层 → 小屋');
+  await expect(dialog.locator('.map-zone.impact')).toHaveAttribute('data-zone','nuke-4');
+  await expect(dialog.locator('.map-shot')).toHaveCount(1); // A posted gun has a certified line from A to Hut.
   await expect(dialog.locator('.map-piece')).toHaveCount(9);
   await expect(dialog.locator('.moment-list button')).toHaveCount(1);
   await dialog.getByRole('button',{name:'上一步'}).click();
@@ -88,8 +88,8 @@ for(const width of [390,1240,1280]) test(`replay and kill jumps stay inside the 
   await expect(page.getByLabel('解说事件进度')).toHaveValue('4');
   await page.getByRole('button',{name:'展开本回合全部解说'}).click();
   await open.click();
-  await expect(dialog.locator('.moment-list button')).toHaveCount(8);
-  await dialog.getByRole('button',{name:/19 秒 flameZ/}).click();
+  await expect(dialog.locator('.moment-list button')).toHaveCount(11);
+  await dialog.getByRole('button',{name:/13 秒 molodoy/}).click();
   await expect(dialog.locator('.map-piece')).toHaveCount(9);
   await dialog.getByRole('button',{name:'关闭'}).click();
   await expect(page.getByTestId('live-state')).toContainText('回合结束');
@@ -102,6 +102,13 @@ test('七图从同一雷达图读取点位，移动路线与枪线保持在当�
   const lab=page.getByRole('region',{name:'七图战术室'});
   for(const map of MAPS){
     await lab.getByLabel('查看战术地图').selectOption(map.id);
+    const sample=lab.getByRole('button',{name:'职业样本'});
+    await sample.click();
+    await expect(lab.locator('.sample-layer g')).toHaveCount(6);
+    await expect(lab.locator('.pro-clock b')).toHaveCount(4);
+    await expect(lab.locator('.posted-line')).toHaveAttribute('d',/^M/);
+    await expect(lab.locator('.sample-row')).toHaveCount(2);
+    await sample.click();
     const board=lab.getByRole('group',{name:map.name+' 区域战术图'});
     await board.scrollIntoViewIfNeeded();
     const paths=map.zones.flatMap(z=>[
@@ -155,16 +162,19 @@ test('途经点和缩放可操作，回放逐颗核验道具、致命伤害和�
   await expect(dialog.locator('.chart-window')).toHaveClass(/zoomed/);
   await dialog.getByRole('button',{name:'全图',exact:true}).click();
   await page.keyboard.press('Escape');
-  for(let i=0;i<2;i++){
-    await page.locator('.execute-round').click();
-    await page.getByRole('button',{name:'展开本回合全部解说'}).click();
-  }
+  await page.locator('.execute-round').click();
+  await page.getByRole('button',{name:'展开本回合全部解说'}).click();
   await page.getByRole('button',{name:'走位回放',exact:true}).click();
   await dialog.getByLabel('筛选回放事件').selectOption('grenades');
-  await dialog.locator('.review-list button').filter({hasText:'闪白 YEKINDAR'}).first().click();
-  await expect(dialog.locator('.event-facts')).toContainText('小屋 → 三楼');
+  await dialog.locator('.review-list button').filter({hasText:'闪白 mezii'}).first().click();
+  await expect(dialog.locator('.event-facts')).toContainText('三楼 → A 上层');
   await expect(dialog.locator('.chart-window')).toBeInViewport({ratio:1});
   await expect(dialog.locator('.event-facts')).toBeInViewport({ratio:1});
+  await expect(dialog.locator('.nade.flash')).toHaveCount(1);
+  await dialog.getByRole('button',{name:'看出手'}).click();
+  await expect(dialog.locator('.event-facts')).toContainText('飞行');
+  await expect(dialog.locator('.grenade-flight.flash').first()).toBeVisible();
+  await dialog.getByRole('button',{name:'看落点'}).click();
   await expect(dialog.locator('.nade.flash')).toHaveCount(1);
   await dialog.getByRole('button',{name:'下一步',exact:true}).click();
   await expect(dialog.locator('.flashed')).toHaveCount(1);

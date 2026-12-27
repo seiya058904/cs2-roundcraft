@@ -1,5 +1,7 @@
 # Roundcraft 七图与比赛模拟验收
 
+> 本文记录 v7。当前版本的职业比赛研究、旧存档雷达修复和新验收结果见[职业赛研究与验收](PRO_REPORT.md)。
+
 新开系列赛使用 `causal-plans-v7`、`atlas-1` 和 `wp-v7-1`。[在线游玩](https://seiya058904.github.io/cs2-roundcraft/) · [上手指南](PLAY_GUIDE.md) · [逐点路线与视野](MAP_TOPOLOGY.md) · [模拟原始计数](atlas-audit.json) · [概率留出集](atlas-calibration.json)
 
 **七张地图使用真实 CS2 场地的社区雷达图，走位和交火按区域模拟。** 比赛内用固定朝向的全图，保留场地比例和原有轮廓。画面与比赛左上角的可旋转、可裁切雷达有差别。本站叠加编号、点位、动线、烟火和事件。没有用 CS2 客户端逐帧测量或导入比赛录像。

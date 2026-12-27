@@ -4,7 +4,7 @@ import {createSeries,autoVeto,newMapState} from '../src/domain/series.ts';
 import {simulateSeries} from '../src/domain/engine.ts';
 import {validateRound} from '../src/domain/invariants.ts';
 import {validateNarration} from '../src/domain/narrative.ts';
-import {MAPS,LEGACY_MAPS,BATTLE_ENGINE,shortestPath} from '../src/domain/maps.ts';
+import {MAPS,LEGACY_MAPS,PREVIOUS_ATLAS as BATTLE_ENGINE,shortestPath} from '../src/domain/maps.ts';
 import {writeFileSync} from 'node:fs';
 
 const world=newWorld(),seeds=Number(process.argv[2]??12);
@@ -16,7 +16,7 @@ for(const engine of ['causal-plans-v6',BATTLE_ENGINE]){
     for(let i=0;i<seeds;i++) for(const mirror of [false,true]){
       const s=createSeries(world,'team-3','team-7',1,350001+i);
       s.engineVersion=engine;
-      if(engine!==BATTLE_ENGINE) s.winProbabilityVersion='wp-v6-1';
+      s.winProbabilityVersion=engine===BATTLE_ENGINE?'wp-v7-1':'wp-v6-1';
       autoVeto(s);s.maps=[map.id];s.mapStates=[newMapState(s,map.id,mirror?'CT':'T')];
       simulateSeries(s);
       for(const r of s.mapStates[0].rounds){

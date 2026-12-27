@@ -104,7 +104,7 @@ export function MapPlan({match,own,nick,onClose,map,side,decision,onApply}:PlanP
             setDraft({...draft,stances});
           }}><option value="">由战术决定</option><option value="standard">常规枪线</option><option value="close">近角埋伏</option></select></label>
         </div>
-        <p className="fine">箭头指向开局目标，白虚线连接可交火的位置。预计用时不含等待和交火。手动站位沿用至换边或换图。</p>
+        <p className="fine">{!map.holds&&'旧局保留原有点位，雷达路线为示意。'}箭头指向开局目标，白虚线连接可交火的位置。预计用时不含等待和交火。手动站位沿用至换边或换图。</p>
       </section>
     </div>
     <footer className="room-footer"><span>应用后切到手动，确认后再执行回合。</span>
@@ -206,10 +206,12 @@ export function MapReview({match,own,nick,onClose,round,limit,startId,onPlan}:Re
         {current&&log.details.has(current.id)&&<div className="event-facts">
           <b>{actionText(current,nick)}</b>
           <span>{log.details.get(current.id)}</span>
+          {current.detail.launch&&<button onClick={()=>jump(events.find(e=>e.id===current.detail.launch)!)}>看出手</button>}
+          {current.kind==='launch'&&events.some(e=>e.detail.launch===current.id)&&<button onClick={()=>jump(events.find(e=>e.detail.launch===current.id)!)}>看落点</button>}
         </div>}
         <p className="trace-note">{focus ? <><b>{nick(focus)}</b> · {activity.track.map(id=>zoneName(map,id)).join(' → ') || '出生点'}
           {activity.departure!==undefined && <span className="travel-clock">第 {activity.departure} 秒出发{activity.arrival!==undefined && ` · 第 ${activity.arrival} 秒抵达 ${zoneName(map,activity.track.at(-1))}`}</span>}</> :
-          '编号对应队内顺序。箭头表示移动方向，抵达后更新位置。'}</p>
+          '编号对应队内顺序。箭头显示移动或架枪方向，虚线标示投掷。'}</p>
       </section>
     </div>
     {orders.length>0 && <section className="moment-list" aria-label="布阵执行">
@@ -237,7 +239,7 @@ export function MapReview({match,own,nick,onClose,round,limit,startId,onPlan}:Re
           {filter!=='key'&&<small>{log.details.get(e.id)}</small>}
         </button>) : <span>当前进度暂无{FILTERS[filter]}</span>}
     </section>
-    <footer className="room-footer"><span>仅回看已播事件，关闭后回到原进度。</span>
+    <footer className="room-footer"><span>{map.holds?'仅回看已播事件，关闭后回到原进度。':'旧局保留原有点位和计时，路线为示意。'}</span>
       {onPlan && <button onClick={onPlan}>布置下一回合</button>}</footer>
   </Room>;
 }

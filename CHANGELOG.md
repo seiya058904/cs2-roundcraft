@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-28 — Professional match study and legacy radar repair
+
+- All supported series now use the same community radar art. Restoring an older game preserves scores, timing, legal orders and the original simulation. Nuke shows both decks.
+- The scouting board compares 35 professional map recordings. New series use `causal-plans-v8` and `wp-v8-1` with staged entries, directional holds, paired trades and contact-based rotations.
+- Review grenade release and impact separately. Replay shows movement, exposure to flashes through open angles and smoke or fire timers.
+- [Evidence, limitations and reproduction](docs/PRO_REPORT.md)
+
 ## 2026-12-27 — Seven-map scouting, combat and review
 
 - Preview both sides on seven maps, set an intermediate waypoint, and follow confirmed arrivals. Nuke keeps upper and lower routes separate. Minimaps by [setpos.gg](https://setpos.gg) under [CC BY 4.0](src/assets/radars/LICENSE.txt).

@@ -72,7 +72,8 @@ it('开火和投掷互斥，同一方向每秒最多两人通过，回放拒绝�
   expect(validateRound(r)).toEqual([]);
   for(const e of r.events){
     const key=e.actor+'@'+e.at;
-    if(['fire','he','smoke','flash'].includes(e.kind))thrown.add(key);
+    // The player can shoot when a grenade lands, but never while releasing it.
+    if(e.kind==='launch'||(!e.detail.launch&&['fire','he','smoke','flash'].includes(e.kind)))thrown.add(key);
     if(e.kind==='duel')expect(thrown.has(key)).toBe(false);
     if(e.kind==='move'){
       const lane=e.zone+'>'+e.detail.to+'@'+e.at;

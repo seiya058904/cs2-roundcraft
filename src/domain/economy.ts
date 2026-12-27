@@ -7,7 +7,7 @@ export const WEAPONS: Record<string, Weapon> = Object.fromEntries([
 ].map(x => [x.id, x]));
 export const UTILITY_PRICES: Record<string, number> = { smoke: 300, flash: 200, he: 300, fire: 400 };
 export const emptyEquipment = (side: Side): Equipment => ({ weapon: side === 'T' ? 'Glock' : 'USP-S', pistol: side === 'T' ? 'Glock' : 'USP-S', armor: 0, helmet: false, kit: false, utility: [] });
-export function purchase(f: Fighter, policy: BuyPolicy, isAwper: boolean, discipline: number, prioritizeKit=false): {
+export function purchase(f: Fighter, policy: BuyPolicy, isAwper: boolean, discipline: number, prioritizeKit=false, pistolSupport=0): {
     spend: number;
     loadout: Equipment;
 } {
@@ -24,7 +24,11 @@ export function purchase(f: Fighter, policy: BuyPolicy, isAwper: boolean, discip
             eq.pistol = id;
         return true;
     } return false; };
-    if (budget > 0) {
+    if(pistolSupport && budget===800 && !eq.armor && eq.utility.length===0){
+        if(f.side==='CT' && pistolSupport===1 && pay(400)) eq.kit=true;
+        const pack=f.side==='CT' && pistolSupport===1?['smoke']:pistolSupport===2?['flash','flash','smoke']:['smoke','flash','he'];
+        for(const u of pack) if(pay(UTILITY_PRICES[u]))eq.utility.push(u);
+    } else if (budget > 0) {
         if (eq.armor < 50 && pay(650))
             eq.armor = 100;
         const available = budget - spent;

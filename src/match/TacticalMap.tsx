@@ -3,13 +3,14 @@ import {frame,labels,labelScale,markerAt,splitLevel,tracks,fireLanes,lowerOffset
 import {getZone} from '../domain/maps';
 import type {GameMap, Point, RoundEvent} from '../domain/types';
 import {EVENT_LABELS, equipmentLabel} from '../labels';
-import {along,location,segment,type Marker,type Route,type mapActivity} from './mapProjection';
+import {along,type Marker,type Route,type mapActivity} from './mapProjection';
 
 export type Nick = (id?: string) => string;
 type Activity = ReturnType<typeof mapActivity>;
 type Props = {
   map: GameMap; pieces: Marker[]; routes: Route[]; activity?: Activity;
   focus?: string; onAssign?: (zone: string) => void; moving?: boolean;
+  study?:{attack:string[],defend:string[],line:[string,string],smoke:string,denial:string};
   sight?:string; compact?:boolean; preview?:boolean; inspect?:string; hideLabels?:boolean;
 };
 const sideClass = (side:string) => side === 'T' ? 'side-t' : 'side-ct';
@@ -17,6 +18,8 @@ const sideClass = (side:string) => side === 'T' ? 'side-t' : 'side-ct';
 export function actionText(event: RoundEvent, nick: Nick) {
   const actor = event.actor ? nick(event.actor) : '';
   const victim = event.target ? nick(event.target) : '';
+  if(event.kind==='launch')return actor+' 抛出'+equipmentLabel(String(event.detail.item));
+  if(event.detail.launch)return actor+' · '+equipmentLabel(event.kind)+'落地';
   if (event.kind === 'pickup' && event.detail.item==='bomb') return `${actor} 拾取炸弹`;
   if (event.kind === 'blind') return `${actor} 闪白 ${victim}`;
   if (event.kind === 'damage') return `${actor} ${event.weapon?equipmentLabel(event.weapon):''} › ${victim} −${event.damage} HP`;
@@ -30,15 +33,6 @@ const charts=import.meta.glob<string>('../assets/radars/*.png',{eager:true,impor
 const imageFor=(id:string)=>charts['../assets/radars/'+id+'.png'];
 const isSite=(map:GameMap,id:string)=>id===map.siteA||id===map.siteB;
 const Blueprint=memo(function Blueprint({map,uid}:{map:GameMap;uid:string}){
-  if(!map.holds){
-    // Older match ledgers have different routes and fewer positions.
-    return <g aria-hidden="true" className="old-chart">
-      {map.zones.map(z=><g key={z.id}>
-        {z.paths.filter(p=>z.id<p.to).map(p=><path key={p.to} d={line(segment(map,z.id,p.to))}/>)}
-        <circle cx={location(map,z.id)[0]} cy={location(map,z.id)[1]} r="19"/>
-      </g>)}
-    </g>;
-  }
   return <g className="radar-ground" aria-hidden="true">
     <image href={imageFor(map.id)} width="1024" height="1024"/>
     {splitLevel(map)&&<>
@@ -64,7 +58,7 @@ function Arrows({map,routes,focus,moving}:Pick<Props,'map'|'routes'|'focus'|'mov
     const parts=tracks(map,from,to),highlight=route.id===focus;
     const d=parts.map(line).join('');
     const progress=route.progress??0;
-    const bead=progress>0 && parts.length?along(parts[parts.length===2&&progress>=.5?1:0],parts.length===2?(progress*2)%1:progress):null;
+    const bead=progress>0 && parts.length?along(parts[Math.min(parts.length-1,Math.floor(progress*parts.length))],progress*parts.length%1):null;
     return <g key={key} className={`map-route ${sideClass(route.side)} ${highlight?'focused':''} ${route.history?'past':''}`}
       opacity={focus&&!highlight ? .39 : 1}>
       <path d={d} className="route-under"/>
@@ -79,11 +73,38 @@ function Arrows({map,routes,focus,moving}:Pick<Props,'map'|'routes'|'focus'|'mov
   })}</g>;
 }
 
+function InFlight({map,event,at}:{map:GameMap,event:RoundEvent,at:number}){
+  const from=String(event.detail.origin),to=event.zone!;
+  const [x,y]=markerAt(map,from),[u,v]=markerAt(map,to);
+  const t=Math.min(1,(at-event.at)/(Number(event.detail.landAt)-event.at));
+  const k=labelScale(map);
+  return <g className={'grenade-flight '+event.detail.item} aria-hidden>
+    <path d={'M'+x+' '+y+'L'+u+' '+v}/>
+    <circle cx={u} cy={v} r={12*k}/>
+    <circle className="in-air" cx={x+(u-x)*t} cy={y+(v-y)*t} r={k*(5+4*Math.sin(t*Math.PI))}/>
+  </g>;
+}
+
+function Observation({map,study}:{map:GameMap,study:NonNullable<Props['study']>}){
+  const k=labelScale(map);
+  return <g className="sample-layer" aria-hidden>
+    {([study.attack,study.defend]).map((spots,team)=>spots.map((id,i)=>
+      <g key={team+id} className={team?'side-ct':'side-t'} transform={'translate('+markerAt(map,id)+')'}>
+        <circle r={(33-i*4)*k} opacity={.15-i*.02}/>
+        <circle r={(21-i*3)*k} opacity={.38-i*.035}/>
+        <circle r={7*k}/>
+      </g>))}
+    <path d={lineOfFire(map,...study.line)} className="posted-line"/>
+    {[study.smoke,study.denial].map((id,i)=><circle key={i} transform={'translate('+markerAt(map,id)+')'} r={24*k}
+      className={i?'sample-denial':'sample-smoke'}/>)}
+  </g>;
+}
+
 function lineOfFire(map:GameMap,from:string,to:string) {
   return fireLanes(map,from,to).map(line).join('');
 }
 
-export function TacticalMap({map,pieces,routes,activity,focus,onAssign,moving,sight,compact,preview,inspect,hideLabels}: Props) {
+export function TacticalMap({map,pieces,routes,activity,focus,onAssign,moving,sight,compact,preview,inspect,hideLabels,study}: Props) {
   const uid=useId(), positions=labels(map),k=labelScale(map);
   const action=activity?.action,shooter=activity?.shooter;
   const target=action&&(action.kind==='kill'||action.kind==='damage')?action.zone:undefined;
@@ -94,26 +115,45 @@ export function TacticalMap({map,pieces,routes,activity,focus,onAssign,moving,si
   const angles=sight?getZone(map,sight).sightlines:[];
   const offsets=new Map<string,Point>();
   const groups=new Map<string,Marker[]>();
+  const bearings=new Map<string,number>(),travelling=new Set<string>();
+  const journeys=new Map(routes.filter(r=>!r.history&&r.progress!==undefined).map(r=>[r.id,r]));
   for(const p of pieces){
-    const key=p.zone+p.side;
+    const route=journeys.get(p.id);
+    const hold=activity?.holds.get(p.id);
+    if(hold){
+      const points=fireLanes(map,p.zone,hold)[0];
+      if(points)bearings.set(p.id,along(points,.05).angle);
+    }
+    const key=p.zone+p.side+(route?'>'+route.zones[1]+':'+route.progress:'');
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key)!.push(p);
   }
   const [left,top,width,height]=frame(map);
   for(const group of groups.values()){
-    const [x,y]=markerAt(map,group[0].zone);
+    let [x,y]=markerAt(map,group[0].zone);
+    const route=journeys.get(group[0].id);
+    if(route){
+      const parts=tracks(map,route.zones[0],route.zones[1]),phase=(route.progress??0)*parts.length;
+      if(parts.length){
+        const pose=along(parts[Math.min(parts.length-1,Math.floor(phase))],phase%1);
+        x=pose.x;y=pose.y;
+        for(const p of group){bearings.set(p.id,pose.angle);travelling.add(p.id)}
+      }
+    }
     const half=group.length*11*k;
     const cx=Math.max(left+half,Math.min(x,left+width-half));
-    const cy=Math.max(top+15*k,Math.min(y+(group[0].side==='T'?20:-20)*k,top+height-15*k));
+    const cy=Math.max(top+15*k,Math.min(y+(route&&route.progress?0:group[0].side==='T'?20:-20)*k,top+height-15*k));
     group.sort((a,b)=>a.slot-b.slot);
     group.forEach((p,i)=>offsets.set(p.id,[cx+(i-(group.length-1)/2)*22*k,cy]));
   }
-  return <svg className={`tac-map ${map.holds?'calibrated':''} ${moving?'in-motion':''} ${compact?'inset-map':''}`} viewBox={frame(map).join(' ')}
+  return <svg className={`tac-map calibrated ${moving?'in-motion':''} ${compact?'inset-map':''}`} viewBox={frame(map).join(' ')}
     role={onAssign?'group':'img'} aria-label={`${map.name} 区域战术图`}>
     <Blueprint map={map} uid={uid}/>
     {!preview&&<>
+      {study&&<Observation map={map} study={study}/>}
       {angles.map(a=><path key={a.to} className="sight-line" d={lineOfFire(map,sight!,a.to)}/>)}
       <Arrows map={map} routes={routes} focus={focus} moving={moving}/>
+      {activity&&[...activity.air.values()].map(e=><InFlight key={e.id} map={map} at={activity.at} event={e}/>)}
       {landing&&utility&&<g key={utility.id} className={'nade '+utility.kind}>
         {typeof origin==='string'&&origin!==landing&&getZone(map,origin).lower===getZone(map,landing).lower&&
           <path d={line([markerAt(map,origin),markerAt(map,landing)])}/>}
@@ -127,16 +167,21 @@ export function TacticalMap({map,pieces,routes,activity,focus,onAssign,moving,si
       const enabled=onAssign&&zone.site!=='neutral';
       const effect=activity?.effects.get(id), watched=angles.some(a=>a.to===id);
       const bomb=activity?.bomb===id?'C4':activity?.dropped===id?'掉包':'';
-      const important=selected===id||target===id||shooter===id||effect||bomb;
-      const show=site||spawn||important||(!compact&&!hideLabels);
-      if(!show&&!enabled)return null;
       const [x,y]=markerAt(map,id),[u,v]=positions[i];
+      const occupied=activity&&[...offsets.values()].some(([a,b])=>Math.abs(a-u)<39*k&&Math.abs(b-v)<21*k);
+      const important=study?.line.includes(id)||selected===id||target===id||shooter===id||effect||bomb;
+      const show=site||spawn||important||(!compact&&!hideLabels&&!occupied);
+      if(!show&&!enabled)return null;
       const label=spawn?spawn:site?(id===map.siteA?'A':'B'):zone.label??zone.name;
       const offset=x!==u||y!==v;
       return <g key={id}>
         {show&&offset&&<path d={`M${x} ${y}L${u} ${v}`} className="pin-leader"/>}
         {show&&offset&&<circle cx={x} cy={y} r="6" className="pin-dot"/>}
-        {effect&&<circle cx={x} cy={y} r={32*k} className={'area-effect '+effect.type+((effect.gapUntil??0)>activity!.at?' gap':'')}/>}
+        {effect&&<g className={'utility-area '+effect.type} transform={'translate('+x+' '+y+') scale('+k+')'}>
+          <circle r="32" className={'area-effect '+effect.type+((effect.gapUntil??0)>activity!.at?' gap':'')}/>
+          <circle r="35" className="effect-clock" pathLength="100" transform="rotate(-90)"
+            strokeDasharray={(100*(effect.until-activity!.at)/(effect.type==='smoke'?18:7))+' 100'}/>
+        </g>}
         {target===id&&<circle cx={x} cy={y} r={26*k} className="impact-ring"/>}
         <g transform={`translate(${u} ${v}) scale(${k})`} data-zone={id}
           className={`map-zone ${site?'site':''} ${spawn?sideClass(spawn):''} ${selected===id?'focused':''} ${enabled?'assignable':''} ${target===id?'impact':''} ${watched?'watched':''}`}
@@ -146,7 +191,7 @@ export function TacticalMap({map,pieces,routes,activity,focus,onAssign,moving,si
           }:undefined}>
           <title>{zone.name}</title>
           <rect className="map-room" x={site?-16:-31} y={site?-17:-13} width={site?32:62} height={site?34:26} rx="6"/>
-          {show&&<text className="map-name" y={site?10:6}>{label}</text>}
+          {show&&(!occupied||site||target===id)&&<text className="map-name" y={site?10:6}>{label}</text>}
           {(effect||bomb)&&<g transform="translate(24 -19)">
             <rect x="-20" y="-11" width="40" height="21" fill="var(--gold)" rx="4"/>
             <text className="map-flag" y="5">{bomb||((effect!.gapUntil??0)>activity!.at?'破烟':(effect!.type==='smoke'?'烟':'火')+(effect!.until-activity!.at))}</text>
@@ -156,9 +201,10 @@ export function TacticalMap({map,pieces,routes,activity,focus,onAssign,moving,si
       </g>;
     })}
     {pieces.map(p=>{
-      const pos=offsets.get(p.id)!;
-      return <g key={p.id} className={`map-piece ${sideClass(p.side)}`} data-player={p.id} data-at={p.zone}
+      const pos=offsets.get(p.id)!,angle=bearings.get(p.id);
+      return <g key={p.id} className={`map-piece ${sideClass(p.side)}`} data-player={p.id} data-at={p.zone} data-moving={travelling.has(p.id)||undefined}
         transform={`translate(${pos}) scale(${k})`} opacity={focus&&p.id!==focus ? .68 : 1}>
+        {angle!==undefined&&<path className="bearing" transform={'rotate('+angle+')'} d="M11 -6L21 0L11 6Z"/>}
         {activity&&(activity.blind.get(p.id)??0)>activity.at&&<circle className="flashed" r="15" fill="none"/>}
         {p.id===focus&&<circle r="14" fill="none" stroke="var(--text)" strokeWidth="2"/>}
         {p.side==='CT'?<rect x="-10" y="-10" width="20" height="20" rx="3"/>:<circle r="11"/>}

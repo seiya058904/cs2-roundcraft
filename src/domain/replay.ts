@@ -37,8 +37,8 @@ export function snapshotAt(round: RoundResult, cutoff: number) {
                 if (event.detail.item === 'bomb')
                     actor.hasBomb = true;
             }
-            if (['smoke', 'fire', 'flash', 'he'].includes(event.kind) && actor) {
-                const index = actor.equipment.utility.indexOf(event.kind);
+            if (actor && (event.kind==='launch' || (!event.detail.launch && ['smoke', 'fire', 'flash', 'he'].includes(event.kind)))) {
+                const index = actor.equipment.utility.indexOf(event.kind==='launch'?String(event.detail.item):event.kind);
                 if (index >= 0)
                     actor.equipment.utility.splice(index, 1);
             }

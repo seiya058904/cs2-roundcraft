@@ -24,18 +24,23 @@ export function combatLog(map:GameMap,round:RoundResult,events:RoundEvent[],nick
     const part=body[String(source?.detail.hitGroup)]??'';
     details.set(e.id,[part,`${e.hpBefore} → ${e.hpAfter} HP`].filter(Boolean).join(' · '));
   }
+  for(const e of events)if(e.kind==='launch'){
+    details.set(e.id,[names(String(e.detail.origin))+' → '+names(e.zone!),e.detail.reason,'飞行 '+(Number(e.detail.landAt)-e.at)+' 秒'].join(' · '));
+  }
   for(const e of throws){
     const affected=events.filter(x=>x.causes.includes(e.id));
     const points=affected.filter(x=>x.kind==='damage').reduce((n,x)=>n+(x.damage??0),0);
     const blind=affected.filter(x=>x.kind==='blind').map(x=>nick(x.target)+' '+(Number(x.detail.until)-x.at).toFixed(1).replace(/\.0$/,'')+' 秒');
     const origin=typeof e.detail.origin==='string'?names(e.detail.origin)+' → ':'';
-    const info=[origin+names(e.zone!),e.detail.reason,points&&points+' 伤害',blind.length&&'闪白 '+blind.join('、'),
+    const launch=byId.get(String(e.detail.launch));
+    const info=[origin+names(e.zone!),e.detail.reason,launch&&launch.at+' 秒出手',points&&points+' 伤害',blind.length&&'闪白 '+blind.join('、'),
       e.detail.gapUntil&&'破烟 '+(Number(e.detail.gapUntil)-e.at)+' 秒',affected.some(x=>x.kind==='extinguish')&&'灭火'];
     details.set(e.id,info.filter(Boolean).join(' · '));
   }
   for(const k of kills){
     const hit=direct(byId.get(k.id)!);
-    details.set(k.id,[k.headshot?'爆头':body[k.hitGroup??''],k.throughSmoke&&'穿烟',k.trade&&'补枪',
+    const duel=hit&&direct(hit);
+    details.set(k.id,[duel?.detail.posted&&'预架',duel?.detail.lastSeen&&'追扫',k.headshot?'爆头':body[k.hitGroup??''],k.throughSmoke&&'穿烟',k.trade&&'补枪',
       k.flash&&nick(k.flash)+' 闪助',hit&&hit.hpBefore+' → 0 HP'].filter(Boolean).join(' · '));
   }
   const catalog:Record<Filter,RoundEvent[]>={key:keyMoments(events),kills:events.filter(e=>e.kind==='kill'),grenades:throws,hits};

@@ -22,7 +22,7 @@ export function LiveMap({map,match,fighters,events,nick,own,draft,carrier,onOpen
   const zone = map.zones.find(z=>z.id===action?.zone);
   return <div className={`live-map ${events?'':'pregame'} ${events&&hidden?'collapsed':''}`}>
     <div className="live-map-head">
-      <b>{map.name}</b>
+      <b>{map.name}{!map.holds&&<small title="保留开赛时的点位与计时，路线按雷达通道示意"> · 旧局</small>}</b>
       <span title={action ? actionText(action,nick) : undefined}>{events ? action ? `${action.at}″  ${actionText(action,nick)}  ${zone?.name??''}` : `${activity!.at} 秒 · ${activity!.at?'双方调动':'开局部署'}` : plan?.preset ? '开局站位 · '+plan.preset : '开局站位'}</span>
       {events && <><button onClick={()=>setHidden(!hidden)} aria-expanded={!hidden}>{hidden?'显示地图':'收起地图'}</button>
         <button className="open-replay" onClick={onOpen}>走位回放 <span aria-hidden="true">↗</span></button></>}

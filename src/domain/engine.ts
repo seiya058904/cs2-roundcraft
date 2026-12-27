@@ -5,7 +5,9 @@ import type { Series, Decision, Fighter, RoundEvent, EventKind, TeamIndex, Round
 import { Random, clamp } from './random';
 import {blindDuration,setPlay,shot} from './contact';
 import {deployment, deploymentOrder, validatePositions} from './openings';
-import { BATTLE_ENGINE, clearSight, mapForEngine, openingPath, getZone, shortestPath, sightRange } from './maps';
+import {approach,canThrow,coverThrow,earlyTarget,flightTime,sampleFor,stagingPoint,watchLine} from './proPlay';
+import type {ThrowPlan} from './proPlay';
+import { BATTLE_ENGINE, usesAtlas, clearSight, mapForEngine, openingPath, getZone, shortestPath, sightRange } from './maps';
 import { ECONOMY, WEAPONS, emptyEquipment, purchase, purchaseForTeammates } from './economy';
 import { chooseAI, getTactic } from './tactics';
 import { aiTimeout } from './coach';
@@ -27,7 +29,8 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
     const planned = PLANNED_ENGINES.includes(series.engineVersion ?? '');
     // v5: retake utility clears close angles, so established post-plant holders keep less cover.
     const postPlantCover = BROADCAST_ENGINES.includes(series.engineVersion ?? '') ? .1 : .35;
-    const atlas = series.engineVersion === BATTLE_ENGINE;
+    const pro = series.engineVersion === BATTLE_ENGINE;
+    const atlas = usesAtlas(series.engineVersion);
     const fairOrder = atlas || series.engineVersion === 'causal-plans-v6';
     const modern = planned || series.engineVersion === 'causal-2026-10-v3';
     const ms = series.mapStates.at(-1)!;
@@ -95,8 +98,9 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
     const emit = (kind: EventKind, data: Partial<Omit<RoundEvent, 'kind' | 'id' | 'at'>> = {}): RoundEvent => { const e: RoundEvent = { id: `r${n + 1}-e${events.length + 1}`, at: now, kind, causes: [], detail: {}, ...data }; events.push(e); return e; };
     const playerById=new Map(series.players.map(p=>[p.id,p]));
     const player = (f:Fighter)=>playerById.get(f.id)!;
+    const support=pro&&(n===0||n===12)?series.teams.map(t=>t.startingFive.slice().sort((a,b)=>playerById.get(b)!.attributes.utility-playerById.get(a)!.attributes.utility).slice(0,2)):undefined;
     const economy: EconomyEntry[] = ms.fighters.map(f => { const effect = ms.effects[f.team]; let policy = effect?.kind === 'economy' && effect.expiresAfterRound >= n + 1 ? 'auto' : decisions[f.team].buy; if (policy === 'auto' && (n === 0 || n === 12))
-        policy = 'fullBuy'; const before = f.cash; const bought = purchase(f, policy, player(f).role === 'AWPer', effect?.kind === 'economy' ? 100 : series.teams[f.team].dynamics.economyDiscipline, atlas && ['Support','IGL','Anchor'].includes(player(f).role)); emit('buy', { actor: f.id, team: f.team, weapon: f.equipment.weapon, detail: { cashBefore: before, spend: bought.spend, cashAfter: f.cash, armor: f.equipment.armor, helmet: f.equipment.helmet } }); return { playerId: f.id, cashBefore: before, spend: bought.spend, cashAfterBuy: f.cash, loadout: bought.loadout, killRewards: 0, objectiveRewards: 0, teamRewards: 0, cashAtEnd: 0, carriedEquipment: null, lossTierBefore: ms.lossTiers[f.team], lossTierAfter: 0 }; });
+        policy = 'fullBuy'; const before = f.cash; const bought = purchase(f, policy, player(f).role === 'AWPer', effect?.kind === 'economy' ? 100 : series.teams[f.team].dynamics.economyDiscipline, atlas && ['Support','IGL','Anchor'].includes(player(f).role), support?support[f.team].indexOf(f.id)+1:0); emit('buy', { actor: f.id, team: f.team, weapon: f.equipment.weapon, detail: { cashBefore: before, spend: bought.spend, cashAfter: f.cash, armor: f.equipment.armor, helmet: f.equipment.helmet } }); return { playerId: f.id, cashBefore: before, spend: bought.spend, cashAfterBuy: f.cash, loadout: bought.loadout, killRewards: 0, objectiveRewards: 0, teamRewards: 0, cashAtEnd: 0, carriedEquipment: null, lossTierBefore: ms.lossTiers[f.team], lossTierAfter: 0 }; });
     const cashBook = (id: string) => economy.find(e => e.playerId === id)!;
     for (const gift of purchaseForTeammates(ms.fighters, decisions.map(d => d.buy) as [
         Decision['buy'],
@@ -129,7 +133,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
     const ctSite = effect?.kind === 'position' && effect.expiresAfterRound >= n + 1 ? effect.site : tactics[ctTeam].site;
     let allocation = ctSite === 'A' ? ['A', 'A', 'A', 'mid', 'B'] : ctSite === 'B' ? ['A', 'mid', 'B', 'B', 'B'] : ['A', 'A', 'mid', 'B', 'B'];
     const assign = (index:TeamIndex, site:'A'|'B'|'adaptive')=>deployment(map,decisions[index].tactic,site,
-        deploymentOrder(series.players,series.teams[index].startingFive,sides[index]));
+        deploymentOrder(series.players,series.teams[index].startingFive,sides[index]),pro);
     const defense = atlas ? assign(ctTeam,ctSite) : undefined;
     const attack = atlas ? assign(tTeam,target) : undefined;
     const destinations = new Map<string, string[]>(), transit = new Map<string, {
@@ -164,6 +168,8 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         }
         order(f, zone,decisions[ctTeam].via?.[f.id]);
     }
+    const tempo=pro?approach(map,tactics[tTeam].id,tactics[tTeam].pace,rng.next()):undefined;
+    const staging=new Map<string,{zone:string,until:number}>();
     let attackSite = target;
     for (const [i, f] of ts.entries()) {
         let lane = target === 'A' ? map.laneA : map.laneB;
@@ -180,7 +186,12 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         const team = series.teams[tTeam], familiarity = team.dynamics.tacticFamiliarity[ms.map + ':' + decisions[tTeam].tactic] ?? 60;
         const coordinationGap = (300 - team.dynamics.execution - familiarity - team.dynamics.chemistry) / 24;
         order(f, lane,decisions[tTeam].via?.[f.id]);
-        readyAt.set(f.id, Math.max(0, tactics[tTeam].pace - 10) + rng.next() * coordinationGap);
+        const gap=rng.next()*coordinationGap;
+        readyAt.set(f.id,pro?Math.max(1,Math.ceil(gap*.45)+(i>=3?1:0)):Math.max(0,tactics[tTeam].pace-10)+gap);
+        if(tempo&&!tempo.rush&&!override){
+            const zone=stagingPoint(map,destinations.get(f.id)!);
+            if(zone) staging.set(f.id,{zone,until:tempo.probe+(i<2?i:i===4?7:3)});
+        }
     }
     for (const i of [0, 1] as const) {
         emit('tactic', { team: i, detail: { id: decisions[i].tactic, name: tactics[i].name, side: sides[i], target: i === tTeam ? target : ctSite } });
@@ -235,7 +246,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
     function damage(attacker: Fighter, victim: Fighter, amount: number, weapon: string, cause: string) {
         if (winner !== null)
             return;
-        if ((!attacker.alive && weapon !== 'fire') || !victim.alive)
+        if ((!attacker.alive && weapon !== 'fire' && !(pro&&weapon==='HE')) || !victim.alive)
             throw new Error('死者参与伤害');
         const hpBefore = victim.hp;
         const actual = Math.min(hpBefore, Math.max(1, Math.round(amount)));
@@ -248,14 +259,15 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             const kill = emit('kill', { actor: attacker.id, target: victim.id, team: attacker.team, zone: victim.zone, weapon, alive: alive(), causes: [hit.id] });
             cashBook(attacker.id).killRewards += WEAPONS[weapon]?.killReward ?? 300;
             drops.push({ zone: victim.zone, weapon: victim.equipment.weapon, taken: false, cause: kill.id, owner: victim.id });
-            for (const [id, death] of lastDeaths)
-                if (death.killer === victim.id && now - death.at <= 5 && shortestPath(map, death.zone, attacker.zone).seconds <= 5) {
+            for (const [id, death] of (pro ? [...lastDeaths].reverse() : lastDeaths))
+                if (death.killer === victim.id && now - death.at <= 5 && (pro||shortestPath(map, death.zone, attacker.zone).seconds <= 5)) {
                     emit('trade', { actor: attacker.id, target: id, team: attacker.team, zone: attacker.zone, causes: [death.event, kill.id] });
                     break;
                 }
             lastDeaths.set(victim.id, { at: now, killer: attacker.id, event: kill.id, zone: victim.zone });
-            for (const ally of ms.fighters.filter(f => f.alive && f.team === victim.team && !transit.has(f.id) && (atlas ? !transit.has(attacker.id)&&visible(f,attacker) : sightRange(map, f.zone, attacker.zone) !== null))) {
-                const delay = Math.max(0, Math.round((100 - series.teams[ally.team].dynamics.chemistry) / 35 + (100 - player(ally).attributes.teamwork) / 70));
+            for (const ally of ms.fighters.filter(f => (!pro||attacker.alive) && f.alive && f.team === victim.team && !transit.has(f.id) && (atlas ? !transit.has(attacker.id)&&visible(f,attacker) : sightRange(map, f.zone, attacker.zone) !== null))) {
+                const rawDelay=(100-series.teams[ally.team].dynamics.chemistry)/35+(100-player(ally).attributes.teamwork)/70;
+                const delay=pro?Math.max(1,Math.round(sampled.tradeTime*rawDelay*.72)):Math.round(rawDelay);
                 const previous = tradeResponse.get(ally.id);
                 if (previous?.target === attacker.id && previous.readyAt <= now + delay)
                     continue;
@@ -277,11 +289,12 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         (decisions[f.team].stances?.[f.id] === 'close' || (!decisions[f.team].stances?.[f.id] && f.side === 'CT' && tactics[ctTeam].id === 'passive' && WEAPONS[f.equipment.weapon].category !== 'awp'));
     const gaps=new Map<string,number>(), routines=new Set<string>();
     const smokedAt=(zone:string)=>(smokes.get(zone)??0)>now && (gaps.get(zone)??0)<=now;
-    const executeAt=tactics[tTeam].pace+(atlas && tactics[tTeam].id.startsWith('fast')?4:12);
+    const executeAt=tempo?.go??tactics[tTeam].pace+(atlas && tactics[tTeam].id.startsWith('fast')?4:12);
+    const tucked=(f:Fighter)=>pro && f.side==='T' && f.zone!==map.tSpawn && !executing && (readyAt.get(f.id)??0)>now;
     const visible=(a:Fighter,b:Fighter)=>{
         if(modern && a.blindedUntil>now) return false;
         if(a.zone===b.zone) return true;
-        if(closeHold(a)||closeHold(b)) return false;
+        if(tucked(a)||tucked(b)||closeHold(a)||closeHold(b)) return false;
         return modern?clearSight(map,a.zone,b.zone,smokes,now,gaps):sightRange(map,a.zone,b.zone)!==null;
     };
     const openingPending=(f:Fighter)=>atlas && decisions[f.team].positions?.[f.id] && destinations.get(f.id)?.length;
@@ -292,29 +305,141 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             transit.delete(f.id);
             arrivedAt.set(f.id, now);
             entrance.set(f.id, travel.from);
-            emit('position', { actor: f.id, team: f.team, zone: f.zone, causes: [travel.cause], detail: { from: travel.from, departAt: travel.start, travelSeconds: travel.at - travel.start } });
+            const hold=pro&&f.side==='CT'&&!destinations.get(f.id)?.length?watchLine(map,f.zone):undefined;
+            const wait=staging.get(f.id);
+            if(wait?.zone===f.zone && !adapted && !executing && retriever!==f.id)readyAt.set(f.id,Math.max(now,wait.until));
+            if(wait?.zone===f.zone)staging.delete(f.id);
+            emit('position', { actor: f.id, team: f.team, zone: f.zone, causes: [travel.cause], detail: { ...(hold?{hold}:{}),...(Number(readyAt.get(f.id))>now&&pro?{probeAt:readyAt.get(f.id)!}:{}), from: travel.from, departAt: travel.start, travelSeconds: travel.at - travel.start } });
         }
     }
+    function detonate(f:Fighter,item:string,zone:string,reason:string,familiarity:number,enemy?:Fighter,foes:Fighter[]=[],launch?:RoundEvent){
+        const utility = emit(item as EventKind, { actor: f.id, team: f.team, zone, causes:launch?[launch.id]:[], detail: { item, familiarity,
+            ...(atlas?{origin:launch?.detail.origin??f.zone,reason,...(launch?{launch:launch.id}:{})}:{}) } });
+        if (f.side === 'T' && observedAt === null && (!modern || cts.some(c => c.alive && !transit.has(c.id) && (c.zone === zone || sightRange(map, c.zone, zone) !== null)))) {
+            observedAt = now;
+            observedZone = zone;
+            pressure=1;
+        }
+        if (item === 'smoke') {
+            smokes.set(zone, now + 18);
+            gaps.delete(zone);
+            const fire = fires.get(zone);
+            if (fire && fire.until > now) {
+                fires.delete(zone);
+                emit('extinguish', { actor: f.id, team: f.team, zone, causes: [utility.id, fire.cause], detail: { item: 'smoke' } });
+            }
+        }
+        if (item === 'fire' && (smokes.get(zone) ?? 0) <= now){
+            const until=now+(atlas&&f.side==='CT'?5:7);
+            if(atlas)utility.detail.until=until;
+            fires.set(zone, { until, actor: f, cause: utility.id });
+        }
+        if(item==='he'&&atlas&&(smokes.get(zone)??0)>now){
+            utility.detail.gapUntil=Math.min(now+2,smokes.get(zone)!);
+            gaps.set(zone,utility.detail.gapUntil);
+        }
+        if(atlas&&(item==='flash'||item==='he')){
+            // Choose a landing point first. Cover and occupancy affect the
+            // result but never inform a set throw through an unseen doorway.
+            const cover=getZone(map,zone).cover;
+            const exposed=ms.fighters.filter(o=>o.alive&&o.team!==f.team&&!transit.has(o.id)&&(o.zone===zone||
+                (pro&&item==='flash'&&!closeHold(o)&&!tucked(o)&&getZone(map,o.zone).lower===getZone(map,zone).lower&&
+                    clearSight(map,o.zone,zone,smokes,now,gaps))));
+            for(const other of exposed){
+                if(item==='flash'){
+                    const indirect=other.zone!==zone;
+                    const facing=indirect&&watchLine(map,other.zone)===zone;
+                    const distant=indirect&&sightRange(map,other.zone,zone)==='long';
+                    const base=blindDuration(player(f),player(other),cover,!facing&&(arrivedAt.get(other.id)??0)<now-3,rng.next());
+                    const duration=indirect?Math.max(0,base-(facing?0:1)-(distant?1:0)):base;
+                    if(!duration||other.blindedUntil>=now+duration)continue;
+                    other.blindedUntil=now+duration;
+                    emit('blind',{actor:f.id,target:other.id,zone:other.zone,causes:[utility.id],detail:{until:other.blindedUntil,duration,...(indirect?{from:zone,facing}:{})}});
+                }else{
+                    const falloff=other===enemy?1:.49+rng.next()*.3;
+                    const blast=(other.equipment.armor>0?48:88)*falloff*(1-cover*.55)*(.72+player(f).attributes.utility/320);
+                    damage(f,other,blast,'HE',utility.id);
+                }
+            }
+        }else if (item === 'flash'){
+            for (const e of foes) if (rng.next() < player(f).attributes.utility / 110) {
+                e.blindedUntil = now + 2 + player(f).attributes.utility / 40;
+                emit('blind', { actor: f.id, target: e.id, zone: e.zone, causes: [utility.id], detail: { until: e.blindedUntil } });
+            }
+        }else if(item==='he')damage(f,enemy!,10+player(f).attributes.utility*.3,'HE',utility.id);
+    }
+    const air:{at:number,land:()=>void}[]=[];
+    function release(f:Fighter,{item,zone,reason}:ThrowPlan,familiarity:number,enemy?:Fighter){
+        const at=now+flightTime(map,f.zone,zone,item);
+        const launch=emit('launch',{actor:f.id,team:f.team,zone,detail:{origin:f.zone,item,reason,landAt:at}});
+        air.push({at,land:()=>detonate(f,item,zone,reason,familiarity,enemy,[],launch)});
+    }
+    const sampled=sampleFor(map.id);
+    const openers=new Map<string,{at:number,plan:ThrowPlan}>();
+    if(pro)for(const squad of [ts,cts]){
+        const side=squad[0].side;
+        if(plans?.[squad[0].team].utility==='reserve'||(side==='CT'&&tactics[ctTeam].id==='retake'))continue;
+        const team=squad.slice().sort((a,b)=>player(b).attributes.utility-player(a).attributes.utility);
+        for(const rank of [0,1]){
+            const kinds=side==='T'?['smoke']:rank?['he','fire']:['fire','he'];
+            const f=team.find(x=>!openers.has(x.id)&&kinds.some(item=>x.equipment.utility.includes(item)));
+            if(!f)continue;
+            const item=kinds.find(k=>f.equipment.utility.includes(k))!;
+            const zone=earlyTarget(map,side,rank);
+            const at=(side==='T'?Math.max(1,Math.round(sampled.firstNade)):6)+rank*3;
+            openers.set(f.id,{at,plan:{item,zone,reason:side==='T'?'开局封枪线':'压制首轮抢位'}});
+        }
+    }
+    const nextThrow=new Map<string,number>();
+    const volley=new Map<string,number>();
+    const cooldown=new Map<string,number>();
+    const lastPeek=new Set<string>();
+    const sightMemory=new Map<string,RoundEvent>();
+    const clearing=new Set<string>();
     for (now = 1; now <= 160; now++) {
         const movers = ms.fighters.filter(f => f.alive);
         const initiative = fairOrder ? initiativeOrder(movers,rng) : movers;
         if(atlas) initiative.forEach(arrive);
+        const handsBusy=new Set<string>();
+        // Land after arrivals but before the next movement order. Flight is
+        // independent of the thrower's later position or survival.
+        while(air.length&&winner===null){
+            const index=air.findIndex(g=>g.at<=now);
+            if(index<0)break;
+            air.splice(index,1)[0].land();
+        }
+        if(winner!==null)break;
         // Contested intermediate zones must get an engagement tick before
         // either side leaves. Uncontested movement still matches the board clock.
         const exposed = new Set<string>();
         const entries = new Map<string,number>();
         if(atlas) for(const f of movers){
-            if(arrivedAt.get(f.id) !== now) continue;
+            const peeking=pro && f.side==='T' && readyAt.get(f.id)===now && f.zone!==map.tSpawn&&!lastPeek.has(f.id);
+            if(peeking) lastPeek.add(f.id);
+            if(!peeking&&arrivedAt.get(f.id) !== now) continue;
             for(const enemy of movers){
-                if(enemy.team===f.team||transit.has(enemy.id)||(!visible(f,enemy)&&!visible(enemy,f))) continue;
+                if(!enemy.alive||enemy.team===f.team||transit.has(enemy.id)||(!visible(f,enemy)&&!visible(enemy,f))) continue;
                 exposed.add(f.id);
                 exposed.add(enemy.id);
             }
         }
         for (const f of initiative) {
+            if(!f.alive)continue;
             if(!atlas) arrive(f);
             if (transit.has(f.id))
                 continue;
+            const early=openers.get(f.id);
+            if(early&&now>=early.at&&now<=early.at+6&&!exposed.has(f.id)&&f.blindedUntil<=now){
+                const {plan}=early,stock=f.equipment.utility;
+                if(stock.includes(plan.item)&&canThrow(map,f.zone,plan.zone)&&f.zone!==plan.zone){
+                    stock.splice(stock.indexOf(plan.item),1);
+                    openers.delete(f.id);
+                    release(f,plan,series.teams[f.team].dynamics.tacticFamiliarity[ms.map+':'+decisions[f.team].tactic]??60);
+                    handsBusy.add(f.id);
+                    nextThrow.set(f.id,now+3);
+                    continue;
+                }
+            }
             const route = destinations.get(f.id);
             const collect = atlas && plantAt===null && f.side==='T' && bombZone===f.zone;
             if (!collect && !exposed.has(f.id) && (!atlas||f.blindedUntil<=now) && route?.length && now >= (readyAt.get(f.id) ?? 0)) {
@@ -329,6 +454,23 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                     const incoming=transit.get(other.id);
                     return other.alive && incoming?.from===next && incoming.to===f.zone;
                 })) continue;
+                if(pro&&!exposed.has(f.id)&&!saving.has(f.id)&&!clearing.has(f.id)&&!decisions[f.team].positions?.[f.id]&&
+                    ((f.side==='CT'&&plantAt!==null&&next===bombZone&&plantAt+40-now>(f.equipment.kit?12:17))||
+                     (f.side==='T'&&plantAt===null&&!executing&&!tempo?.rush&&now>9&&now<executeAt-3))&&
+                    plans?.[f.team].utility!=='reserve'&&f.equipment.utility.length&&canThrow(map,f.zone,next)){
+                    const key=f.team+':'+next;
+                    const items=f.side==='CT'&&f.equipment.kit&&cts.filter(c=>c.alive).length<=2?['smoke','flash','he','fire']:['flash','he','fire'];
+                    const item=items.find(i=>f.equipment.utility.includes(i)&&!smokedAt(next));
+                    if(item&&(cooldown.get(key)??0)<=now&&(nextThrow.get(f.id)??0)<=now){
+                        clearing.add(f.id);
+                        cooldown.set(key,now+6);
+                        f.equipment.utility.splice(f.equipment.utility.indexOf(item),1);
+                        handsBusy.add(f.id);
+                        nextThrow.set(f.id,now+3);
+                        release(f,{item,zone:next,reason:item==='smoke'?'封烟掩护拆包':f.side==='CT'?'回防清入口':'掩护首轮探点'},player(f).attributes.utility);
+                        continue;
+                    }
+                }
                 if(atlas && plantAt!==null && f.side==='CT' && next===bombZone && !saving.has(f.id) && plans?.[ctTeam].postPlant!=='retake'){
                     // Don't trickle into a site alone. Wait at the last doorway for
                     // another live defender, bounded by the fuse and the kit clock.
@@ -337,7 +479,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                     const others=cts.filter(c=>c!==f&&c.alive&&!saving.has(c.id));
                     const support=others.some(c=>c.zone===next||transit.get(c.id)?.to===next
                         ||(!transit.has(c.id)&&destinations.get(c.id)?.[0]===next));
-                    if(!regroupUntil.has(f.id)) regroupUntil.set(f.id,now+5);
+                    if(!regroupUntil.has(f.id)) regroupUntil.set(f.id,now+(pro?Math.round(sampled.rotation*.65):5));
                     if(others.length && !support && remaining>need+4 && now<regroupUntil.get(f.id)!){
                         rule('retake','waiting',f.team,'等队友到达另一侧入口再回防',f.id,f.zone);
                         continue;
@@ -345,7 +487,9 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                     if(ruleStates.get('retake:'+f.id)?.status==='waiting')
                         rule('retake','executing',f.team,support?'队友接应，一同回防':'结束等待，立即回防',f.id,next);
                 }
-                if(plans && plans[f.team].smoke==='respect' && smokedAt(next)){
+                const kitSmoke=pro&&plantAt!==null&&next===bombZone&&f.side==='CT'&&smokedAt(next)&&
+                    events.slice().reverse().find(e=>e.kind==='smoke'&&e.zone===next)?.detail.reason==='封烟掩护拆包';
+                if(plans && plans[f.team].smoke==='respect' && smokedAt(next)&&!kitSmoke){
                     const remaining=plantAt===null?ECONOMY.roundSeconds-now:plantAt+ECONOMY.bombSeconds-now;
                     const travel=shortestPath(map,f.zone,plantAt===null?(f.side==='T'?siteZone():route.at(-1)!):bombZone!).seconds+(f.side==='T'?ECONOMY.plantSeconds:f.equipment.kit?5:10);
                     const smoke=events.slice().reverse().find(e=>e.kind==='smoke'&&e.zone===next);
@@ -401,7 +545,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             lastReport = now;
             emit('sight', { actor: contact.id, team: ctTeam, zone: contact.zone, detail: { observedBy: 'CT', visibleAttackers: seenAttackers.length, ...(atlas?{inSector:pressure}:{}) } });
         }
-        const throwingFrom=new Set<string>(), handsBusy=new Set<string>();
+        const throwingFrom=new Set<string>();
         const throwers = ms.fighters.filter(f => f.alive && !transit.has(f.id));
         for (const f of fairOrder ? initiativeOrder(throwers, rng) : throwers) {
             if (winner !== null)
@@ -413,6 +557,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             // can still combine its flash or grenade with the first.
             const throwingLane=f.team+f.zone;
             if(atlas && throwingFrom.has(throwingLane)) continue;
+            if(pro&&(handsBusy.has(f.id)||(nextThrow.get(f.id)??0)>now))continue;
             if(atlas&&(f.blindedUntil>now||f.id===defuser||(f.id===planter&&plantAt===null)))continue;
             const ownFire=fires.get(f.zone);
             if(atlas && ownFire && ownFire.until>now && ownFire.until-now<=5 && f.blindedUntil<=now
@@ -445,6 +590,50 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                 && (lastHop===entry||(!executing&&sightRange(map,f.zone,entry))) && f.zone!==entry
                 && (smokes.get(entry)??0)<=now && movers.some(o=>o.alive&&o!==f&&o.team===f.team&&(o.zone===f.zone||transit.get(o.id)?.to===entry)))
                 plannedThrow={item:'flash',zone:entry,reason:plantAt===null?'掩护队友进点':'回防闪光'};
+            if(pro&&!plannedThrow&&plantAt!==null&&!foes.length&&(volley.get(throwingLane)??0)<=now){
+                const timeLeft=plantAt+ECONOMY.bombSeconds-now;
+                if(f.side==='CT'&&stock.includes('smoke')&&lastHop===entry&&timeLeft>(f.equipment.kit?8:13)&&!smokedAt(entry))
+                    plannedThrow={item:'smoke',zone:entry,reason:'封烟掩护拆包'};
+                if(f.side==='T'&&defuseStartEvent&&f.zone!==entry&&shortestPath(map,f.zone,entry).seconds<=5){
+                    const item=stock.includes('he')?'he':stock.includes('fire')&&!smokedAt(entry)?'fire':undefined;
+                    if(item)plannedThrow={item,zone:entry,reason:'听到拆包声后阻止拆除'};
+                }
+                if(f.side==='T'&&!plannedThrow&&now-plantAt<=7&&stock.includes('fire')){
+                    const approach=shortestPath(map,map.ctSpawn,entry).zones.at(-2)!;
+                    if(approach!==f.zone&&!smokedAt(approach))plannedThrow={item:'fire',zone:approach,reason:'延缓回防入场'};
+                }
+            }
+            if(pro&&!plannedThrow&&f.side==='CT'&&plantAt===null&&observedAt!==null&&observedZone&&now-observedAt<=3&&
+                !foes.length&&!smokedAt(observedZone)&&stock.includes('flash')&&cts.some(c=>c!==f&&c.alive&&!transit.has(c.id)&&
+                    sightRange(map,c.zone,observedZone!)!==null))
+                plannedThrow={item:'flash',zone:observedZone,reason:'接报后给队友反闪'};
+            if(pro&&!plannedThrow&&!foes.length&&plantAt===null&&(f.side==='CT'||(!executing&&now<executeAt-7))&&now>9
+                &&(volley.get(throwingLane)??0)<=now&&!decisions[f.team].positions?.[f.id]){
+                // Use only the team's own clock and the lanes known at freeze
+                // time. CTs cannot react to a hidden execute countdown.
+                const defender=f.side==='CT';
+                const approach=defender?watchLine(map,f.zone):destinations.get(f.id)?.[0];
+                const gate=approach??(defender?getZone(map,f.zone).sightlines.find(l=>[map.mid,map.laneA,map.laneB].includes(l.to))?.to:undefined);
+                const probe=readyAt.get(f.id)??0;
+                if(gate&&canThrow(map,f.zone,gate)&&!smokedAt(gate)&&!smokedAt(f.zone)){
+                    const time=defender?Math.round(sampled.firstKill)-now:probe-now;
+                    const key=f.team+':'+gate;
+                    const kind=time>7?'fire':time>3?'he':defender?'smoke':'flash';
+                    if(time>=1&&time<=13&&stock.includes(kind)&&(cooldown.get(key)??0)<=now&&!routines.has(f.team+':'+kind+':'+gate)){
+                        plannedThrow={item:kind,zone:gate,reason:defender?'分段延缓突破':'提前清理近点'};
+                        cooldown.set(key,now+(kind==='fire'?6:3));
+                    }
+                }
+            }
+            if(pro && !plannedThrow && !foes.length){
+                const retake=plantAt!==null && f.side==='CT';
+                const window=plantAt===null && f.side==='T' && now>=executeAt-Math.round(sampled.flashLead) && now<=executeAt+3;
+                const aim=retake?bombZone!:entry;
+                const supported=movers.some(o=>o.alive&&o.team===f.team&&o!==f&&(o.zone===f.zone||transit.get(o.id)?.to===aim||o.zone===aim));
+                if((window||retake)&&supported&&f.zone!==aim&&(volley.get(throwingLane)??0)<=now)
+                    plannedThrow=coverThrow(map,f,aim,retake,routines);
+            }
+            if(pro&&plannedThrow&&!canThrow(map,f.zone,plannedThrow.zone))plannedThrow=undefined;
             if(plannedThrow){
                 const {item,zone}=plannedThrow;
                 const key=f.team+':'+item+':'+zone;
@@ -467,54 +656,11 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                 }
                 if(atlas){throwingFrom.add(throwingLane);handsBusy.add(f.id);}
                 const item = stock.splice(choice,1)[0];
-                const utility = emit(item as EventKind, { actor: f.id, team: f.team, zone, detail: { item, familiarity,
-                    ...(atlas?{origin:f.zone,reason:plannedThrow?.reason??'接触投掷'}:{}) } });
-                if (f.side === 'T' && observedAt === null && (!modern || cts.some(c => c.alive && !transit.has(c.id) && (c.zone === zone || sightRange(map, c.zone, zone) !== null)))) {
-                    observedAt = now;
-                    observedZone = zone;
-                    pressure=1;
-                }
-                if (item === 'smoke') {
-                    smokes.set(zone, now + 18);
-                    gaps.delete(zone);
-                    const fire = fires.get(zone);
-                    if (fire && fire.until > now) {
-                        fires.delete(zone);
-                        emit('extinguish', { actor: f.id, team: f.team, zone, causes: [utility.id, fire.cause], detail: { item: 'smoke' } });
-                    }
-                }
-                if (item === 'fire' && (smokes.get(zone) ?? 0) <= now){
-                    const until=now+(atlas&&f.side==='CT'?5:7);
-                    if(atlas)utility.detail.until=until;
-                    fires.set(zone, { until, actor: f, cause: utility.id });
-                }
-                if(item==='he'&&atlas&&(smokes.get(zone)??0)>now){
-                    utility.detail.gapUntil=Math.min(now+2,smokes.get(zone)!);
-                    gaps.set(zone,utility.detail.gapUntil);
-                }
-                if(atlas&&(item==='flash'||item==='he')){
-                    // Choose a landing point first. Cover and occupancy affect the
-                    // result but never inform a set throw through an unseen doorway.
-                    const cover=getZone(map,zone).cover;
-                    const exposed=movers.filter(o=>o.alive&&o.team!==f.team&&o.zone===zone&&!transit.has(o.id));
-                    for(const other of exposed){
-                        if(item==='flash'){
-                            const duration=blindDuration(player(f),player(other),cover,(arrivedAt.get(other.id)??0)<now-3,rng.next());
-                            if(!duration||other.blindedUntil>=now+duration)continue;
-                            other.blindedUntil=now+duration;
-                            emit('blind',{actor:f.id,target:other.id,zone,causes:[utility.id],detail:{until:other.blindedUntil,duration}});
-                        }else{
-                            const falloff=other===enemy?1:.49+rng.next()*.3;
-                            const blast=(other.equipment.armor>0?48:88)*falloff*(1-cover*.55)*(.72+player(f).attributes.utility/320);
-                            damage(f,other,blast,'HE',utility.id);
-                        }
-                    }
-                }else if (item === 'flash'){
-                    for (const e of foes) if (rng.next() < player(f).attributes.utility / 110) {
-                        e.blindedUntil = now + 2 + player(f).attributes.utility / 40;
-                        emit('blind', { actor: f.id, target: e.id, zone: e.zone, causes: [utility.id], detail: { until: e.blindedUntil } });
-                    }
-                }else if(item==='he')damage(f,enemy!,10+player(f).attributes.utility*.3,'HE',utility.id);
+                if(pro){
+                    volley.set(throwingLane,now+2);
+                    nextThrow.set(f.id,now+3);
+                    release(f,{item,zone,reason:plannedThrow?.reason??'接触投掷'},familiarity,enemy);
+                }else detonate(f,item,zone,plannedThrow?.reason??'接触投掷',familiarity,enemy,foes);
             }
         }
         for (const [zone, fire] of fires)
@@ -527,12 +673,15 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         if (!adapted && !executing && decisions[tTeam].adaptive && now >= tactics[tTeam].pace + 7 && now < 70) {
             const seenDefenders = cts.filter(c => c.alive && !transit.has(c.id) && ts.some(t => t.alive && !transit.has(t.id) && visible(t, c)));
             const ownIGL = ts.find(f => f.alive && player(f).role === 'IGL') ?? (modern && ts.some(f => player(f).role === 'IGL') ? undefined : ts.filter(f => f.alive).sort((a, b) => player(b).attributes.gameSense - player(a).attributes.gameSense)[0]);
-            const overloaded = seenDefenders.filter(c => getZone(map, c.zone).site === target).length >= 3;
+            const guards=seenDefenders.filter(c=>getZone(map,c.zone).site===target);
+            const overloaded=guards.length>=3 || !!(pro&&guards.length>=2&&now<executeAt-7&&
+                ts.some(t=>t.alive&&!transit.has(t.id)&&getZone(map,t.zone).site===(target==='A'?'B':'A')&&!seenDefenders.some(c=>visible(t,c))));
             if (ownIGL && overloaded && rng.next() < player(ownIGL).attributes.gameSense / 125) {
                 const old = target;
                 target = target === 'A' ? 'B' : 'A';
                 attackSite = target;
                 adapted = true;
+                if(pro)for(const t of ts)readyAt.set(t.id,now);
                 const info = emit('info', { actor: ownIGL.id, team: tTeam, zone: siteZone(), detail: { fromSite: old, toSite: target, observedDefenders: seenDefenders.length, reason: 'IGL 依据已看见的多人防守改变进攻方向' } });
                 for (const f of ts.filter(f => f.alive && !transit.has(f.id) && !openingPending(f)))
                     order(f, siteZone());
@@ -555,6 +704,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             for (const f of ts.filter(f => f.alive && !saving.has(f.id))) {
                 if (transit.has(f.id) || openingPending(f))
                     continue;
+                if(pro) readyAt.set(f.id,now);
                 order(f, siteZone());
             }
         }
@@ -582,12 +732,13 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                     emit('info',{team:tTeam,actor:runner.id,zone:drop,causes:dropCause?[dropCause]:[],
                         detail:{reason:'就近回收掉落的炸弹',recoverBomb:true}});
                 }
+                if(pro) readyAt.set(runner.id,now);
                 order(runner,drop);
             }
         }
         const preparation = series.teams[ctTeam].dynamics.mapPreparation[ms.map];
         const responseTime=Math.max(1,16-series.teams[ctTeam].dynamics.communication/10-preparation/20);
-        const urgency=atlas&&pressure>=3?2:0;
+        const urgency=atlas&&pressure>=3?2:pro&&pressure===2?1:0;
         if(plans?.[ctTeam].rotation==='hold' && observedAt!==null && plantAt===null)rule('rotation','held',ctTeam,'接到接触报告，按指令保持当前防区',undefined,observedZone??undefined,events.filter(e=>e.kind==='sight').slice(-1).map(e=>e.id));
         if ((!atlas || plantAt===null) && plans?.[ctTeam].rotation!=='hold' && decisions[ctTeam].adaptive && observedAt !== null && (!modern || now - observedAt <= 12) && !rotated && now >= observedAt + responseTime + (tactics[ctTeam].id === 'fastRotate' ? -2 : 0) - urgency) {
             rotated = true;
@@ -635,7 +786,20 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         // smoked-off defenders still need a legal sightline before they can fire.
         const holding = (f:Fighter) => now-(arrivedAt.get(f.id)??now)>=3
             && (plantAt===null ? f.side==='CT' : f.side==='T');
-        const shooters = ms.fighters.filter(f => f.alive && !transit.has(f.id)).map(f => ({ f, priority: rng.next() - (atlas && exposed.has(f.id) && holding(f) ? .62 : 0) })).sort((a, b) => a.priority - b.priority).map(x => x.f);
+        const initiativeBonus=(f:Fighter)=>{
+            if(!atlas)return 0;
+            const ready=exposed.has(f.id)&&holding(f);
+            if(!pro)return ready?.62:0;
+            const answer=tradeResponse.get(f.id);
+            if(answer?.readyAt===now)return .24;
+            if(!ready)return 0;
+            const bearing=watchLine(map,f.zone);
+            const posted=ms.fighters.some(o=>o.team!==f.team&&o.alive&&exposed.has(o.id)&&!transit.has(o.id)&&
+                (o.zone===bearing||(o.zone===f.zone&&closeHold(f)))&&visible(f,o));
+            // A static gun has to turn when a split arrives off the held line.
+            return posted?.62:bearing?0:.17;
+        };
+        const shooters = ms.fighters.filter(f => f.alive && !transit.has(f.id)).map(f => ({f,priority:rng.next()-initiativeBonus(f)})).sort((a,b)=>a.priority-b.priority).map(x=>x.f);
         for (const f of shooters) {
             if (winner !== null)
                 break;
@@ -643,6 +807,25 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                 continue;
             const response = tradeResponse.get(f.id);
             const foes = ms.fighters.filter(e => e.alive && e.team !== f.team && !transit.has(e.id) && visible(f, e) && !(response?.target === e.id && now < response.readyAt));
+            const last=sightMemory.get(f.id);
+            let suppress:RoundEvent|undefined;
+            // Smoke does not bypass the same reaction clock as a visible trade.
+            if(pro&&!foes.length&&last&&now-last.at<=2&&f.blindedUntil<=now&&last.detail.from===f.zone&&
+                !(response && response.target===last.target && now<response.readyAt)&&
+                !closeHold(f)&&WEAPONS[f.equipment.weapon].category!=='awp'&&sightRange(map,f.zone,last.zone!)&&
+                !clearSight(map,f.zone,last.zone!,smokes,now,gaps)){
+                // Fire at the last exposed position, not a tracked target. A
+                // moved player is never hit and no new sight report is issued.
+                const target=ms.fighters.find(e=>e.id===last.target&&e.alive&&e.zone===last.zone&&!transit.has(e.id));
+                sightMemory.delete(f.id);
+                if(target&&now-(arrivedAt.get(target.id)??0)>now-last.at&&!tucked(target)&&!closeHold(target)){
+                    foes.push(target);
+                    suppress=last;
+                }else{
+                    lastShot.set(f.id,now);
+                    emit('info',{actor:f.id,team:f.team,zone:last.zone,causes:[last.id],detail:{reason:'向烟前最后位置短扫',suppression:true}});
+                }
+            }
             if (!foes.length)
                 continue;
             // Narrow entrances expose a lead pair, with the rest providing trades rather than five simultaneous guns.
@@ -652,7 +835,8 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                 if (peers.indexOf(f) >= 2 && foes.some(e => e.zone === f.zone || getZone(map, e.zone).site === getZone(map, f.zone).site))
                     continue;
             }
-            const threat=(o:Fighter)=>(o.zone===f.zone?4:0)+((lastShot.get(o.id)??-10)>=now-1?2:0)
+            const aimLine=pro&&holding(f)?watchLine(map,f.zone):undefined;
+            const threat=(o:Fighter)=>(o.zone===aimLine?3:0)+(o.zone===f.zone?4:0)+((lastShot.get(o.id)??-10)>=now-1?2:0)
                 +(now-(arrivedAt.get(o.id)??0)<=1?1:0);
             const enemy = (modern && response && now >= response.readyAt ? foes.find(e => e.id === response.target) : undefined) ?? foes.sort((a,b)=>atlas?threat(b)-threat(a):a.hp-b.hp||a.id.localeCompare(b.id))[0];
             lastShot.set(f.id, now);
@@ -664,19 +848,23 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             const tactical = (f.side === 'CT' ? (p.attributes.defense - 70) / 450 : events.some(e => e.kind === 'kill') ? 0 : (p.attributes.entry - 70) / 350);
             const synergy = Math.min(.08, (allies - 1) * p.attributes.teamwork / 2000);
             const mapSkill = (p.mapProficiency[ms.map] - 70) / 600;
-            const blindness = f.blindedUntil > now ? .22 : 1, smoke = smokedAt(enemy.zone) ? .48 : 1;
+            const blindness = f.blindedUntil > now ? .22 : 1, smoke = suppress ? .26 : smokedAt(enemy.zone) ? .48 : 1;
             const belief = (team.dynamics.belief - 70) / 1500;
             const enemyAttacking = enemy.side === 'T' && plantAt === null;
             const established = now - (arrivedAt.get(enemy.id) ?? 0) >= 4 && !enemyAttacking;
-            const crossfire = atlas && established && !enemyAttacking && plantAt===null
+            const crossfire = atlas && established && (!pro || (enemy.blindedUntil<=now&&!smokedAt(enemy.zone))) && !enemyAttacking && plantAt===null
                 && cts.some(c=>c!==enemy&&c.alive&&c.zone!==enemy.zone&&!transit.has(c.id)&&visible(c,f));
             // A fixed percentage-point deduction once drove e.g. a ranged Glock
             // to the minimum hit chance regardless of the shooter's attributes.
             const exposureScale=atlas && gun.category==='pistol' ? Math.min(1,gun.accuracy[ri]/.73) : 1;
             const cover = exposureScale * zone.cover * (established ? (plantAt !== null && enemy.side === 'T' ? postPlantCover : crossfire ? .64 : atlas ? .53 : .35) : .04);
-            const movingPenalty = now - (arrivedAt.get(f.id) ?? 0) < 2 ? exposureScale*(atlas&&plantAt===null&&f.side==='T'&&gun.category!=='pistol'?.21:.12) : 0;
-            const chance = clamp((gun.accuracy[ri] + aim + role + positioning + tactical + synergy + mapSkill + (lone ? (p.attributes.clutch - 70) / 350 : 0) + (form.get(f.id) ?? 0) + belief - cover - movingPenalty) * blindness * smoke, .035, .94);
-            const duel = emit('duel', { actor: f.id, target: enemy.id, team: f.team, zone: enemy.zone, weapon: gun.id, detail: { ...(crossfire?{crossfire:true}:{}), range, chance, aim, role, positioning, tactical, synergy, mapSkill, blindness, smoke, allies, cover, movingPenalty } });
+            const coordinated=pro&&allies>1&&(enemy.blindedUntil>now||response?.target===enemy.id);
+            const movingPenalty = now - (arrivedAt.get(f.id) ?? 0) < 2 ? exposureScale*(coordinated?.07:atlas&&plantAt===null&&f.side==='T'&&gun.category!=='pistol'?.21:.12) : 0;
+            const linedUp=aimLine===enemy.zone;
+            const revenge=pro&&response?.target===enemy.id&&now>=response.readyAt&&now<=response.readyAt+2;
+            const chance = clamp((gun.accuracy[ri]+(linedUp?.045:0)+(revenge?.075:0) + aim + role + positioning + tactical + synergy + mapSkill + (lone ? (p.attributes.clutch - 70) / 350 : 0) + (form.get(f.id) ?? 0) + belief - cover - movingPenalty) * blindness * smoke, .035, .94);
+            const duel = emit('duel', { actor: f.id, target: enemy.id, team: f.team, zone: enemy.zone, weapon: gun.id, ...(suppress?{causes:[suppress.id]}:{}), detail: { ...(pro?{from:f.zone}:{}),...(suppress?{lastSeen:suppress.id}:{}),...(revenge?{respondingTo:response!.cause}:{}),...(linedUp?{posted:true}:{}),...(crossfire?{crossfire:true}:{}), range, chance, aim, role, positioning, tactical, synergy, mapSkill, blindness, smoke, allies, cover, movingPenalty } });
+            if(pro&&!suppress)sightMemory.set(f.id,duel);
             const hitShot = rng.next() < chance;
             if (planned) duel.detail.hit = hitShot;
             if (hitShot) {
@@ -707,7 +895,18 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                 break;
             }
             const carrier = ta.find(f => f.hasBomb && !transit.has(f.id) && f.zone === siteZone());
-            if (carrier && !ca.some(f => !transit.has(f.id) && f.zone === carrier.zone)) {
+            if (carrier && (!pro||!handsBusy.has(carrier.id)) && !ca.some(f => !transit.has(f.id) && f.zone === carrier.zone)) {
+                if(planter!==carrier.id&&pro&&plans?.[ctTeam].rotation!=='hold'&&decisions[ctTeam].adaptive){
+                    const listener=ca.find(f=>!transit.has(f.id)&&shortestPath(map,f.zone,carrier.zone).seconds<=5);
+                    if(listener){
+                        const call=emit('info',{actor:listener.id,team:ctTeam,zone:carrier.zone,detail:{plantSound:true,reason:'近点听到下包声，通知队友回防'}});
+                        for(const f of ca){
+                            if(transit.has(f.id)||openingPending(f)||ts.some(t=>t.alive&&!transit.has(t.id)&&visible(f,t)))continue;
+                            order(f,carrier.zone);
+                            rule('retake','responding',ctTeam,'收到下包声报告，向包点靠拢',f.id,carrier.zone,[call.id]);
+                        }
+                    }
+                }
                 if (planter !== carrier.id) {
                     plantStart = now;
                     planter = carrier.id;
@@ -732,12 +931,12 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             }
         }
         else {
-            const available=ca.filter(f=>!transit.has(f.id)&&f.zone===bombZone);
+            const available=ca.filter(f=>!transit.has(f.id)&&f.zone===bombZone&&(!pro||!handsBusy.has(f.id)));
             const defender=atlas ? available.find(f=>f.id===defuser)??available.find(f=>f.equipment.kit)??available[0] : available[0];
             const clearRequired=plans?.[ctTeam].postPlant==='clear'&&ta.length>0;
             if(defender && clearRequired)rule('clear','waiting',ctTeam,'已到达包点，按指令先清除剩余对手再拆包',defender.id,bombZone!);
             if(defender && !clearRequired && ruleStates.get('clear:'+defender.id)?.status==='waiting')rule('clear','completed',ctTeam,'对手已经清空，可以开始拆包',defender.id,bombZone!,events.filter(e=>e.kind==='kill').slice(-1).map(e=>e.id));
-            if (defender && !clearRequired && !ta.some(f => !transit.has(f.id) && visible(defender, f))) {
+            if (defender && !clearRequired && !ta.some(f => !transit.has(f.id) && (pro&&defender.blindedUntil>now?f.zone===defender.zone:visible(defender, f)))) {
                 if (defuser !== defender.id) {
                     recordDefuseStop();
                     defuser = defender.id;

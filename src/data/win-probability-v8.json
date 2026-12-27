@@ -1,0 +1,53 @@
+{
+  "version": "wp-v8-1",
+  "engineVersion": "causal-plans-v8",
+  "training": {
+    "firstSeed": 100001,
+    "seeds": 48,
+    "matches": 672
+  },
+  "prior": {
+    "intercept": 0.235013,
+    "perThousand": 0.091371,
+    "mapOffsets": {
+      "dust2": -0.011024,
+      "mirage": 0.027815,
+      "inferno": 0.258751,
+      "nuke": -0.044347,
+      "ancient": -0.17718,
+      "anubis": -0.060988,
+      "cache": 0.006973
+    }
+  },
+  "pistol": {
+    "dust2": {
+      "p": 0.64433,
+      "samples": 192
+    },
+    "mirage": {
+      "p": 0.685567,
+      "samples": 192
+    },
+    "inferno": {
+      "p": 0.649485,
+      "samples": 192
+    },
+    "nuke": {
+      "p": 0.57732,
+      "samples": 192
+    },
+    "ancient": {
+      "p": 0.623711,
+      "samples": 192
+    },
+    "anubis": {
+      "p": 0.64433,
+      "samples": 192
+    },
+    "cache": {
+      "p": 0.623711,
+      "samples": 192
+    }
+  },
+  "liveSource": "legacy-v5 (unchanged; checked on held-out v8 rounds)"
+}

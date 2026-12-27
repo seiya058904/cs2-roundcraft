@@ -141,7 +141,7 @@ export interface Fighter {
     blindedUntil: number;
     hasBomb: boolean;
 }
-export type EventKind = 'buy' | 'position' | 'move' | 'sight' | 'info' | 'misread' | 'flash' | 'smoke' | 'fire' | 'he' | 'blind' | 'duel' | 'damage' | 'kill' | 'trade' | 'plant' | 'defuseStart' | 'defuseStop' | 'defuse' | 'save' | 'explode' | 'timerEnd' | 'roundEnd' | 'tactic' | 'coachTimeout' | 'pickup' | 'donation' | 'extinguish';
+export type EventKind = 'buy' | 'position' | 'move' | 'sight' | 'info' | 'misread' | 'launch' | 'flash' | 'smoke' | 'fire' | 'he' | 'blind' | 'duel' | 'damage' | 'kill' | 'trade' | 'plant' | 'defuseStart' | 'defuseStop' | 'defuse' | 'save' | 'explode' | 'timerEnd' | 'roundEnd' | 'tactic' | 'coachTimeout' | 'pickup' | 'donation' | 'extinguish';
 export interface RoundEvent {
     id: string;
     at: number;
@@ -271,7 +271,7 @@ export interface VetoAction {
 export interface Series {
     engineVersion?: string;
     /** Omitted in existing saves: keep their original analyst numbers and narration. */
-    winProbabilityVersion?: 'wp-v6-1' | 'wp-v7-1';
+    winProbabilityVersion?: 'wp-v6-1' | 'wp-v7-1' | 'wp-v8-1';
     higherSeed?: TeamIndex;
     timeoutRules?: TimeoutRules;
     id: string;

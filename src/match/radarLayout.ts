@@ -1,5 +1,5 @@
 import type {GameMap,Point} from '../domain/types';
-import {getZone} from '../domain/maps';
+import {getMap,getZone,shortestPath} from '../domain/maps';
 import {location,segment} from './mapProjection';
 
 // Viewports trim only empty margins. World coordinates keep the same scale on both axes.
@@ -7,17 +7,31 @@ const frames:Record<GameMap['id'],[number,number,number,number]>={
   dust2:[0,-14,1024,1052],mirage:[55,106,940,814],inferno:[8,24,1016,974],
   nuke:[0,182,1430,690],ancient:[60,20,884,982],anubis:[72,-8,897,1040],cache:[-12,110,1036,820],
 };
-export const frame=(map:GameMap):[number,number,number,number]=>map.holds?frames[map.id]:[0,0,640,456];
-export const splitLevel=(map:GameMap)=>map.id==='nuke'&&!!map.holds;
+export const frame=(map:GameMap):[number,number,number,number]=>frames[map.id];
+export const splitLevel=(map:GameMap)=>map.id==='nuke';
 export const lowerOffset=580;
 function place([x,y]:Point,lower?:boolean):Point{return [x+(lower?lowerOffset:0),y]}
 export function markerAt(map:GameMap,id:string):Point {
-  return place(location(map,id),getZone(map,id).lower);
+  return place(location(map,id),getZone(getMap(map.id),id).lower);
 }
 
 // A single physical transfer is drawn at two matching stairheads. Never draw
 // an arrow through the gap between the drawings, including during scrubbing.
 export function tracks(map:GameMap,from:string,to:string):Point[][]{
+  if(!map.holds){
+    // These old edges have only a start and end. Fit their drawing to real
+    // corridors without creating intermediate events or changing arrival time.
+    if(!getZone(map,from).paths.some(p=>p.to===to))return [];
+    const chart=getMap(map.id);
+    const ids=shortestPath(chart,from,to).zones;
+    const parts:Point[][]=[];
+    for(let i=1;i<ids.length;i++) for(const piece of tracks(chart,ids[i-1],ids[i])){
+      const last=parts.at(-1),tip=last?.at(-1);
+      if(last&&tip&&tip[0]===piece[0][0]&&tip[1]===piece[0][1])last.push(...piece.slice(1));
+      else parts.push(piece);
+    }
+    return parts;
+  }
   const path=segment(map,from,to);
   const a=getZone(map,from),b=getZone(map,to);
   if(!path.length)return [];
@@ -29,6 +43,12 @@ export function tracks(map:GameMap,from:string,to:string):Point[][]{
 // Gunfire follows the exposed edge of each area. A transfer between floors
 // uses the paired ramp markers rather than a line through the other floor.
 export function fireLanes(map:GameMap,from:string,to:string):Point[][]{
+  // An old engagement without a matching modern angle gets the impact
+  // marker only. Never invent a connecting line through a wall or floor.
+  if(!map.holds){
+    const chart=getMap(map.id);
+    return getZone(chart,from).sightlines.some(s=>s.to===to)?fireLanes(chart,from,to):[];
+  }
   const zone=getZone(map,from);
   if(zone.lower!==getZone(map,to).lower)return tracks(map,from,to);
   const ray=zone.sightlines.find(s=>s.to===to)?.ray;
@@ -44,12 +64,16 @@ const nukeLabels:Point[]=[
 ];
 const cache=new WeakMap<GameMap,Point[]>();
 export function labelScale(map:GameMap){
-  return !map.holds?1:splitLevel(map)?1.85:1.58;
+  return splitLevel(map)?1.85:1.58;
 }
 
 // Labels can move around a crowded doorway. Navigation and team markers
 // always use the fixed radar position, never the offset label coordinates.
-export function labels(map:GameMap){
+export function labels(map:GameMap):Point[]{
+  if(!map.holds){
+    const chart=getMap(map.id), pins=labels(chart);
+    return map.zones.map(z=>pins[chart.zones.indexOf(getZone(chart,z.id))]);
+  }
   if(splitLevel(map))return nukeLabels;
   const saved=cache.get(map);
   if(saved)return saved;

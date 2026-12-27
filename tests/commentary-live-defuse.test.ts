@@ -22,7 +22,8 @@ it('拆包开始只读当时事件：不预报完成，中断和后来换人须�
  r.events=[plant,end];expect(deriveCommentaryBeats(r,s).some(b=>b.category==='defuse-start')).toBe(false);
 });
 it('真实比赛中开始与中断或完成关联同一拆包者，并可通过账本校验',()=>{
- const s=createSeries(newWorld(),'team-3','team-7',1,1);autoVeto(s);simulateSeries(s);
+ // Seed 43 has an interrupted defuse in round 18 on v8.
+ const s=createSeries(newWorld(),'team-3','team-7',1,43);autoVeto(s);simulateSeries(s);
  const rounds=s.mapStates[0].rounds;let starts=0,stops=0;
  for(const r of rounds){expect(validateRound(r)).toEqual([]);for(const e of r.events){
   if(e.kind==='defuseStart'){starts++;expect(r.events.some(p=>p.kind==='plant'&&e.causes.includes(p.id))).toBe(true);}

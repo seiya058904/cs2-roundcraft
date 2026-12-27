@@ -1,3 +1,4 @@
+import {defaultPosts} from './proPlay';
 import {getZone, openingPath} from './maps';
 import {getTactic} from './tactics';
 import type {Decision, GameMap, Player, Role, Side} from './types';
@@ -13,7 +14,7 @@ export function deploymentOrder(players:Player[], ids:string[], side:Side){
   return ids.slice().sort((a,b)=>rank(a)-rank(b)||(a<b?-1:a>b?1:0));
 }
 
-export function deployment(map:GameMap, tacticId:string, target:'A'|'B'|'adaptive', ids:string[]){
+export function deployment(map:GameMap, tacticId:string, target:'A'|'B'|'adaptive', ids:string[],pro=false){
   const t=getTactic(tacticId), [crossA,crossB,overwatch]=map.holds!;
   const {siteA:a,siteB:b,laneA:x,laneB:y,mid:m,alternateA:u,alternateB:v}=map;
   let zones:string[];
@@ -30,6 +31,7 @@ export function deployment(map:GameMap, tacticId:string, target:'A'|'B'|'adaptiv
       zones=zones.map(z=>z===crossB?y:z);
     // A late B split comes through Arch. It isn't a third B defender's post.
     if(map.id==='inferno' && t.id==='stackB') zones=[b,crossB,a,overwatch,y];
+    if(pro&&target==='adaptive'&&['standard','fastRotate'].includes(t.id))zones=defaultPosts(map);
   } else if(t.id==='default') zones=[x,m,y,x,y];
   else if(t.id==='midControl') zones=[m,m,u,v,m];
   else if(t.id==='lurk') zones=[x,y,m,u,v];

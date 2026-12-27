@@ -1,13 +1,27 @@
 import {expect,it} from 'vitest';
-import {frame,labels,labelScale,tracks} from '../src/match/radarLayout';
+import {frame,labels,labelScale,markerAt,tracks} from '../src/match/radarLayout';
 import {newWorld} from '../src/data';
-import {clearSight,getMap,getZone,MAPS,shortestPath} from '../src/domain/maps';
+import {clearSight,getMap,getZone,MAPS,LEGACY_MAPS,shortestPath} from '../src/domain/maps';
 import {autoVeto,createSeries} from '../src/domain/series';
 import {resolveRound} from '../src/domain/engine';
 import {defaultDecision} from '../src/domain/tactics';
 import {commentarySnapshot,snapshotAt} from '../src/domain/replay';
 import {along,detours,keyMoments,location,previewOrders,segment,mapActivity,markers,openingReport,openingRoutes,replayStops} from '../src/match/mapProjection';
 import type {RoundEvent} from '../src/domain/types';
+
+it('maps every old ledger position onto the calibrated radar and routes steps on the correct deck',()=>{
+  for(const old of LEGACY_MAPS)for(const z of old.zones){
+    const chart=getMap(old.id);
+    expect(getZone(chart,z.id).name).toEqual(z.name);
+    expect(markerAt(old,z.id)).toEqual(markerAt(chart,z.id));
+    for(const p of z.paths){
+      const parts=tracks(old,z.id,p.to);
+      expect(parts[0][0]).toEqual(markerAt(chart,z.id));
+      expect(parts.at(-1)!.at(-1)).toEqual(markerAt(chart,p.to));
+      if(old.id==='nuke')for(const path of parts)expect(new Set(path.map(([x])=>x>1036)).size).toBe(1);
+    }
+  }
+});
 
 it('all seven charts share directed geometry with the simulator, clear labels and hit targets',()=>{
   for(const map of MAPS){
@@ -71,7 +85,8 @@ it('preview and movement agree through a waypoint, and invalid detours fail befo
   const {routes}=previewOrders(map,s,0,'T',decision);
   expect(JSON.stringify(s)).toBe(before);
   expect(routes[0].zones).toContain('nuke-9');
-  const r=resolveRound(s,{0:decision});
+  // Keep the vent route clear. Aggressive CT posts can now stop this entry at Squeaky.
+  const r=resolveRound(s,{0:decision,1:{...defaultDecision('CT'),tactic:'retake'}});
   const trace=r.events.filter(e=>e.kind==='position'&&e.actor===id).map(e=>e.zone);
   expect(trace.slice(0,routes[0].zones.length)).toEqual(routes[0].zones);
   for(const p of routes){

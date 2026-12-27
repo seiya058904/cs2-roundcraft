@@ -4,8 +4,6 @@
   background: radial-gradient(ellipse at 45% 42%, var(--surface-2), var(--bg) 92%);
   text-anchor: middle; user-select: none;
 }
-.old-chart { stroke: var(--wall); stroke-width: 12; fill: var(--floor); }
-.old-chart path { fill: none; }
 .deck-label { font: 650 28px var(--font-body); fill: var(--muted); }
 .pin-leader { fill: none; stroke: var(--text); stroke-width: 2; opacity: .7; }
 .pin-dot { fill: var(--text); stroke: var(--bg); stroke-width: 2; }
@@ -305,3 +303,31 @@
   .replay-belt { padding-inline: 10px; gap: 5px; }
   .review-list:not(.key) { max-height: 168px; }
 }
+
+/* Replay overlays live in the same radar coordinate system as the markers. */
+.map-piece .bearing { fill:var(--side);stroke:var(--bg);stroke-width:1.5; }
+.grenade-flight, .sample-layer { pointer-events:none; }
+.grenade-flight { color:var(--text);fill:none;stroke:currentColor;stroke-width:3;stroke-dasharray:7 7; }
+.grenade-flight:is(.he,.fire) { color:var(--loss); }
+.grenade-flight.flash { color:var(--gold); }
+.grenade-flight .in-air { fill:currentColor;stroke:var(--bg);stroke-dasharray:none; }
+.sample-layer g { fill:var(--side); }
+.posted-line { stroke:var(--cyan);stroke-width:6;stroke-dasharray:12 6;fill:none; }
+.sample-smoke,.sample-denial { fill:none;stroke:var(--text);stroke-dasharray:8 5;stroke-width:4; }
+.sample-denial { stroke:var(--gold); }
+.pro-read { display:grid;gap:8px;margin-top:10px;font-size:var(--fs-sm); }
+.pro-read small { color:var(--muted); }
+.sample-row { display:flex;gap:4px 16px;flex-wrap:wrap; }
+.pro-clock { display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid var(--line);color:var(--muted);padding:7px 0; }
+.pro-clock b { display:block;font:650 23px var(--font-display);color:var(--text); }
+.pro-clock small { font:500 var(--fs-xs) var(--font-body); }
+.route-lab .lab-controls { flex-wrap:wrap; }
+@media(max-width:600px) {
+  .route-lab .lab-controls span { order:1;flex-basis:100%; }
+  .route-lab .lab-controls select { margin-right:auto; }
+  .pro-read { font-size:var(--fs-xs); }
+}
+.utility-area { color:var(--text);pointer-events:none; }
+.utility-area.fire { color:var(--loss); }
+.effect-clock { fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round; }
+.event-facts button { font-size:var(--fs-xs);padding:4px 9px;margin-top:6px; }

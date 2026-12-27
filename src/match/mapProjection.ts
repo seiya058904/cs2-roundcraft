@@ -1,25 +1,13 @@
-import {openingPath,getZone} from '../domain/maps';
+import {BATTLE_ENGINE,openingPath,getMap,getZone} from '../domain/maps';
 import {deployment, deploymentOrder} from '../domain/openings';
 import {getTactic} from '../domain/tactics';
 import {resolveBattlePlan} from '../domain/battlePlan';
-import type {Decision,Series,Point,Fighter, GameMap, MapId, RoundEvent, RoundResult, Side, Team, TeamIndex} from '../domain/types';
+import type {Decision,Series,Point,Fighter, GameMap, RoundEvent, RoundResult, Side, Team, TeamIndex} from '../domain/types';
 
-// Frozen matches keep their original board.
-const legacyLayouts: Record<MapId, Point[]> = {
-  dust2:   [[268,259],[275,36],[138,35],[457,54],[130,169],[462,209],[270,173],[195,103],[375,120],[57,101],[133,235]],
-  mirage:  [[261,260],[258,34],[70,63],[462,102],[57,233],[472,220],[261,175],[175,101],[367,175],[124,167],[280,102],[379,36]],
-  inferno: [[274,260],[310,37],[61,85],[467,115],[183,144],[440,227],[288,193],[57,168],[429,42],[143,237],[288,106],[166,37]],
-  nuke:    [[234,260],[207,101],[65,81],[472,62],[57,233],[400,167],[255,176],[150,167],[336,89],[231,34],[479,235]],
-  ancient: [[266,259],[271,35],[58,85],[470,74],[65,216],[466,220],[269,167],[164,133],[374,140],[163,39]],
-  anubis:  [[256,259],[226,34],[59,75],[471,73],[57,166],[471,221],[247,166],[164,100],[366,193],[143,232],[359,100]],
-  cache:   [[267,260],[267,35],[71,63],[477,82],[63,218],[472,224],[267,128],[153,129],[382,148],[267,194],[372,41]],
-};
-
+// Older ledgers share the same callout IDs. Only their route and timing
+// rules stay frozen. All renderers use the current radar's physical anchors.
 export function location(map:GameMap,id:string):Point{
-  const zone=getZone(map,id);
-  if(zone.point) return zone.point;
-  const [x,y]=legacyLayouts[map.id][map.zones.indexOf(zone)];
-  return [x*640/540,y*456/300];
+  return getZone(getMap(map.id),id).point!;
 }
 export function segment(map:GameMap,from:string,to:string):Point[]{
   const edge=getZone(map,from).paths.find(p=>p.to===to);
@@ -64,7 +52,7 @@ export function previewOrders(map:GameMap, series:Series, own:TeamIndex, side:Si
       : undefined;
   }
   if(map.holds && preset && getTactic(preset).side===side){
-    defaults=deployment(map,preset,getTactic(preset).site,deploymentOrder(series.players,team.startingFive,side));
+    defaults=deployment(map,preset,getTactic(preset).site,deploymentOrder(series.players,team.startingFive,side),series.engineVersion===BATTLE_ENGINE);
   }
   return {routes:openingRoutes(map,team,side,decision?.positions,decision?.via,defaults),
     preset:preset&&map.holds ? getTactic(preset).name:undefined};
@@ -103,7 +91,7 @@ export function markers(fighters: readonly Fighter[], teams: readonly Team[]): M
 }
 
 const keyEvents = new Set(['kill','plant','defuseStart','defuseStop','defuse','explode','timerEnd','roundEnd']);
-const actions = new Set([...keyEvents,'blind','smoke','fire','flash','he','damage','pickup','extinguish']);
+const actions = new Set([...keyEvents,'launch','blind','smoke','fire','flash','he','damage','pickup','extinguish']);
 
 // Collapse quiet bookkeeping, but give every key event its own stop, even within one second.
 // The last stop must be the exact visible prefix, including when opened mid-animation.
@@ -128,6 +116,7 @@ export function mapActivity(events: readonly RoundEvent[], fighters: readonly Fi
   const track: string[] = [];
   const effects = new Map<string, {type: 'smoke'|'fire'; until: number; gapUntil?:number}>();
   const blind=new Map<string,number>();
+  const holds=new Map<string,string>(), air=new Map<string,RoundEvent>();
   let utility:RoundEvent|undefined;
   let bomb: string | undefined, dropped: string | undefined;
   let departure: number | undefined, arrival: number | undefined;
@@ -137,6 +126,7 @@ export function mapActivity(events: readonly RoundEvent[], fighters: readonly Fi
   for (const e of events) {
     if (e.kind === 'position' && e.actor && e.zone) {
       moving.delete(e.actor);
+      if(typeof e.detail.hold==='string')holds.set(e.actor,e.detail.hold);
       positions.set(e.actor,e.zone);
       if (e.actor === focus) {
         track.push(e.zone);
@@ -144,6 +134,7 @@ export function mapActivity(events: readonly RoundEvent[], fighters: readonly Fi
       }
     }
     if (e.kind === 'move' && e.actor && e.zone && typeof e.detail.to === 'string') {
+      holds.delete(e.actor);
       if (e.actor===focus) departure ??= e.at;
       const f = fighters.find(f => f.id === e.actor);
       if (f) moving.set(f.id,{id:f.id,side:f.side,zones:[e.zone,e.detail.to],
@@ -157,6 +148,8 @@ export function mapActivity(events: readonly RoundEvent[], fighters: readonly Fi
     if (e.kind === 'plant') { bomb = e.zone; carrier = dropped = undefined; }
     if (e.kind === 'defuse' || e.kind === 'explode') bomb = undefined;
     if(e.kind==='blind'&&e.target)blind.set(e.target,Number(e.detail.until));
+    if(e.kind==='launch'&&Number(e.detail.landAt)>=at)air.set(e.id,e);
+    if(e.detail.launch)air.delete(String(e.detail.launch));
     if(e.zone && ['smoke','flash','he','fire'].includes(e.kind))utility=e;
     if(e.zone && e.kind==='he' && e.detail.gapUntil){
       const effect=effects.get(e.zone);
@@ -177,12 +170,12 @@ export function mapActivity(events: readonly RoundEvent[], fighters: readonly Fi
   for (const [zone,effect] of effects) if (effect.until <= at) effects.delete(zone);
   if (action && at - action.at > 2) { action = undefined; shooter = undefined; }
   // The terminal frame has no pending movement, even for a survivor still en route.
-  if(events.at(-1)?.kind==='roundEnd') moving.clear();
+  if(events.at(-1)?.kind==='roundEnd'){moving.clear();air.clear();holds.clear()}
   const routes = [...moving.values()].filter(r => fighters.some(f => f.id === r.id && f.alive));
   const followed = fighters.find(f => f.id === focus);
   if (followed && track.length > 1) routes.push({id:followed.id, side:followed.side, zones:track,history:true});
   if(utility&&utility.at!==at)utility=undefined;
-  return {routes,track,departure,arrival,effects,bomb,dropped,action,shooter,at,blind,utility};
+  return {routes,track,departure,arrival,effects,bomb,dropped,action,shooter,at,blind,utility,holds,air};
 }
 
 export function keyMoments(events: readonly RoundEvent[]) {

@@ -3,10 +3,10 @@ import {WEAPONS} from './economy';
 import {getTactic} from './tactics';
 
 export {BATTLE_ENGINE} from './maps';
-import {BATTLE_ENGINE} from './maps';
+import {BATTLE_ENGINE,PREVIOUS_ATLAS} from './maps';
 /** v5 adds post-plant cover/voices; v6 randomizes contested tick order. Old saves retain their engine. */
-export const PLANNED_ENGINES:readonly string[]=['causal-plans-v4','causal-plans-v5','causal-plans-v6',BATTLE_ENGINE];
-export const BROADCAST_ENGINES:readonly string[]=['causal-plans-v5','causal-plans-v6',BATTLE_ENGINE];
+export const PLANNED_ENGINES:readonly string[]=['causal-plans-v4','causal-plans-v5','causal-plans-v6',PREVIOUS_ATLAS,BATTLE_ENGINE];
+export const BROADCAST_ENGINES:readonly string[]=['causal-plans-v5','causal-plans-v6',PREVIOUS_ATLAS,BATTLE_ENGINE];
 export const ECONOMY_LABELS={pistol:'手枪局',full:'全起',semi:'半起',force:'强起',eco:'经济局'};
 export type EconomyClass=keyof typeof ECONOMY_LABELS;
 export type StrategyStyle='balanced'|'pressure'|'patient';

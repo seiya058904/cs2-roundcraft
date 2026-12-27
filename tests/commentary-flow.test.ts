@@ -81,7 +81,9 @@ it('步枪打掉狙击手的原创模板保留目标与具体枪型',()=>{
 });
 it('赛点、换边、加时在详细与精简都接在比分结果后，仍保留五段精简上限',()=>{
  const seen=new Set<string>(),transitions=new Set(['match-point','overtime-threat','half-time','overtime']);
- for(let seed=1;seed<=40;seed++){
+ // Include a known overtime game so this covers the transition even when
+ // the first forty matchups end in regulation.
+ for(const seed of [...Array.from({length:40},(_,i)=>i+1),47]){
   const s=createSeries(newWorld(),'team-3','team-7',1,seed);autoVeto(s);simulateSeries(s);
   for(const r of s.mapStates[0].rounds){
    const beats=deriveCommentaryBeats(r,s),category=(id:string)=>beats.find(b=>b.id===id)!.category;
