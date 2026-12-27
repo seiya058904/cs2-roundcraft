@@ -6,7 +6,8 @@ import type {Fighter, MapState, MapId, RoundEvent, RoundResult, Series, Side, Te
 import {ECONOMY, UTILITY_PRICES, WEAPONS} from './economy';
 import {sidesForRound} from './series';
 import model from '../data/win-probability.json';
-import calibrated from '../data/win-probability-v6.json';
+import v6 from '../data/win-probability-v6.json';
+import v7 from '../data/win-probability-v7.json';
 
 export const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
 export const logit = (p: number) => Math.log(p / (1 - p));
@@ -35,10 +36,12 @@ type Model = {version: string; prior: {intercept: number; perThousand: number}; 
 const WP = model as Model;
 /** Pre-round CT win chance from the CT − T equipment value gap (fitted on simulated rounds). */
 export type ProbabilityContext=Pick<Series,'engineVersion'|'winProbabilityVersion'>;
-export const calibratedProbability=(context?:ProbabilityContext)=>context?.engineVersion===calibrated.engineVersion&&context.winProbabilityVersion===calibrated.version;
+const modelFor=(context?:ProbabilityContext)=>[v7,v6].find(m=>context?.engineVersion===m.engineVersion&&context.winProbabilityVersion===m.version);
+export const calibratedProbability=(context?:ProbabilityContext)=>Boolean(modelFor(context));
 export function preRoundCtWin(fighters: readonly Fighter[], ctTeam: TeamIndex,context?:ProbabilityContext,round?:Pick<RoundResult,'map'|'number'>): number {
   const gap = (teamValue(fighters, ctTeam) - teamValue(fighters, (1 - ctTeam) as TeamIndex)) / 1000;
-  if(calibratedProbability(context)&&round){
+  const calibrated=modelFor(context);
+  if(calibrated&&round){
     if(round.number===1||round.number===13)return calibrated.pistol[round.map].p;
     return sigmoid(calibrated.prior.intercept+calibrated.prior.mapOffsets[round.map as MapId]+calibrated.prior.perThousand*gap);
   }

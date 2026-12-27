@@ -114,9 +114,9 @@ export function KillCard({round,own,revealed,complete,nick,onReplay}:{onReplay:(
  return <section className="hud-card kill-card" aria-label="击杀信息">
   <header className="hud-card-head"><h3>击杀信息</h3><span>{items.length} 次击杀{items.length>0&&' · 点选回看'}</span></header>
   {items.length?<ol className="kill-feed" ref={listRef}>{items.map(k=><li key={k.id} className={`kf-row ${k.actorTeam===own?'by-own':'by-enemy'}`}>
-   <button className="kf-open" onClick={()=>onReplay(k.id)} aria-label={`回看 ${k.at} 秒 ${nick(k.actor)} 击杀 ${nick(k.target)}`}/>
+   <button className="kf-open" title={[k.flash&&nick(k.flash)+' 闪助',k.headshot&&'爆头',k.damage&&k.damage+' 点致命伤害'].filter(Boolean).join(' · ')} onClick={()=>onReplay(k.id)} aria-label={`回看 ${k.at} 秒 ${nick(k.actor)} 击杀 ${nick(k.target)}`}/>
    <span className={`kf-name ${sideClass(side(k.actor))}`}>{nick(k.actor)}</span>
-   <span className="kf-weapon">{k.utility?<GearIcon kind={k.weapon==='HE'?'he':'fire'} label={k.weapon==='HE'?'手雷':'燃烧'} side={side(k.actor)}/>:<WeaponIcon weapon={k.weapon}/>}{k.headshot&&<HeadshotIcon/>}{k.throughSmoke&&<em className="kf-tag">穿烟</em>}</span>
+   <span className="kf-weapon">{k.utility?<GearIcon kind={k.weapon==='HE'?'he':'fire'} label={k.weapon==='HE'?'手雷':'燃烧'} side={side(k.actor)}/>:<WeaponIcon weapon={k.weapon}/>}{k.headshot&&<HeadshotIcon/>}{k.flash&&<em className="kf-tag" aria-label={nick(k.flash)+' 闪光助攻'}>闪助</em>}{k.throughSmoke&&<em className="kf-tag">穿烟</em>}</span>
    <span className={`kf-name victim ${sideClass(side(k.target))}`}>{nick(k.target)}</span>
    {k.trade&&<em className="kf-tag trade">补枪</em>}<time>{k.at}s</time>
   </li>)}</ol>:<p className="kf-empty">还没有交火。双方正在部署。</p>}

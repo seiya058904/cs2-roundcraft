@@ -1,5 +1,6 @@
 import type { RoundResult, Series, CommentarySegment, RoundEvent, TeamIndex } from './types';
-import { getMap, getZone } from './maps';
+import {flashHelper} from './contact';
+import { mapForRound, getZone } from './maps';
 import { hash } from './random';
 import { WEAPONS } from './economy';
 import { getTactic } from './tactics';
@@ -29,7 +30,7 @@ for (const template of templates.filter(template=>template.provenance==='assista
     originalTemplatesByFamily.set(template.family,[...(originalTemplatesByFamily.get(template.family)??[]),template.id]);
 export const COMMENTARY_VERSION = 'causal-story-14';
 export function deriveCommentaryBeats(round: RoundResult, series: Series): CommentaryBeat[] {
-    const events = round.events, map = getMap(round.map), beats: CommentaryBeat[] = [];
+    const events = round.events, map = mapForRound(round), beats: CommentaryBeat[] = [];
     const nick = (id?: string) => commentaryPlayerName(series.players.find(p => p.id === id) ?? '选手');
     const t: TeamIndex = round.sides[0] === 'T' ? 0 : 1, ct: TeamIndex = t === 0 ? 1 : 0;
     const team = (i: number) => commentaryTeamName(series.teams[i]);
@@ -203,7 +204,7 @@ export function deriveCommentaryBeats(round: RoundResult, series: Series): Comme
                 const awpOpening = beats.find(b => b.category === 'awp-opening' && b.eventIds.includes(e.id));
                 if (awpOpening && round.plans) awpOpening.fallback = awpOpening.fallback.replace('拿下', '爆头拿下');
             }
-            const flash = events.slice(0, eventIndex.get(e.id)).reverse().find(x => x.kind === 'blind' && x.target === e.target && x.actor !== e.actor && Number(x.detail.until) >= e.at);
+            const flash = round.topology?flashHelper(events,e):events.slice(0, eventIndex.get(e.id)).reverse().find(x => x.kind === 'blind' && x.target === e.target && x.actor !== e.actor && Number(x.detail.until) >= e.at);
             if (flash && (!round.plans || (WEAPONS[e.weapon ?? ''] && !['HE','fire'].includes(e.weapon!))) && !beats.some(b => b.category === 'flash-conversion'))
                 add('flash-conversion', e.at, 94, [flash, ...events.filter(x => flash.causes.includes(x.id)), e], [], round.plans?`闪给到了！第一时间${nick(flash.actor)}把${nick(e.target)}闪白，${nick(e.actor)}第二时间用${e.weapon}完成击杀。`:`闪给到了！${nick(flash.actor)}先把${nick(e.target)}闪白，${nick(e.actor)}第二时间接上击杀。`, {}, 'tense');
             if (duel && Number(duel.detail.smoke) < 1)
@@ -528,7 +529,7 @@ export function renderChineseCommentary(beats: CommentaryBeat[], round: RoundRes
             const phase=round.events.find(e=>beat.eventIds.includes(e.id)&&e.kind==='tactic'&&typeof e.detail.rule==='string');
             if(phase){
                 const prefix=round.events.slice(0,round.events.indexOf(phase)+1),living=round.initial.filter(f=>f.team===phase.team&&!prefix.some(e=>e.kind==='kill'&&e.target===f.id)).length;
-                const squad=commentaryTeamName(series.teams[phase.team!]),zone=phase.zone?getZone(getMap(round.map),phase.zone).name:'目标区域';
+                const squad=commentaryTeamName(series.teams[phase.team!]),zone=phase.zone?getZone(mapForRound(round),phase.zone).name:'目标区域';
                 quoteFallback=quote.id==='RD-9-20'?`目标是${zone}。`:quote.id==='RB-9-24'?`${squad}这次目标是${zone}，还有${living}人。`:`${squad}此时还有${living}人。`;
             }
         }
@@ -540,7 +541,7 @@ export function renderChineseCommentary(beats: CommentaryBeat[], round: RoundRes
         if(quote?.id==='RW-3-2')quoteFallback=beat.category==='two-v-two'?'看寒王和队友怎么处理。':quoteFallback.replace(/，场上(?:是|变成)2打2。/,'。');
         if(quote?.id==='RF-3-15'){
             const anchor=Math.max(...beat.eventIds.map(id=>round.events.findIndex(e=>e.id===id))),plant=round.events.slice(0,anchor+1).find(e=>e.kind==='plant');
-            quoteFallback=beat.category==='two-v-two'?(plant?`包在${getZone(getMap(round.map),plant.zone!).name}。`:'包还没下。'):quoteFallback.replace(/，场上(?:是|变成)2打2。/,'。');
+            quoteFallback=beat.category==='two-v-two'?(plant?`包在${getZone(mapForRound(round),plant.zone!).name}。`:'包还没下。'):quoteFallback.replace(/，场上(?:是|变成)2打2。/,'。');
         }
         if(quote?.id==='RF-2-16')quoteFallback=quoteFallback.replace(/，场上是(?:2打1|1打2)。/,'。');
         if(quote&&beat.category==='trade'&&['RF-2-15','RF-2-11','RF-2-9','RD-2-6','RD-2-13','RD-2-14','RF-2-14','RQ-2-33'].includes(quote.id)){
@@ -562,11 +563,11 @@ export function renderChineseCommentary(beats: CommentaryBeat[], round: RoundRes
         }
         if(quote?.id==='RF-6-14'){
             const e=round.events.find(e=>beat.eventIds.includes(e.id)&&e.kind==='extinguish');
-            if(e)quoteFallback=`${commentaryPlayerName(series.players.find(p=>p.id===e.actor)!)}在${getZone(getMap(round.map),e.zone!).name}。`;
+            if(e)quoteFallback=`${commentaryPlayerName(series.players.find(p=>p.id===e.actor)!)}在${getZone(mapForRound(round),e.zone!).name}。`;
         }
         if(quote?.id==='RF-12-5'){
             const pickup=round.events.find(e=>beat.eventIds.includes(e.id)&&e.kind==='pickup');
-            if(pickup)quoteFallback=`这把狙是在${getZone(getMap(round.map),pickup.zone!).name}捡到的。`;
+            if(pickup)quoteFallback=`这把狙是在${getZone(mapForRound(round),pickup.zone!).name}捡到的。`;
         }
         if(quote?.id==='RB-12-42'&&beat.category==='rifle-v-awp'){
             const kill=round.events.find(e=>beat.eventIds.includes(e.id)&&e.kind==='kill');
@@ -595,14 +596,14 @@ export function renderChineseCommentary(beats: CommentaryBeat[], round: RoundRes
             const d=round.events.find(e=>beat.eventIds.includes(e.id)&&e.kind==='defuse'),plant=round.events.find(e=>beat.eventIds.includes(e.id)&&e.kind==='plant');
             if(d&&plant)quoteFallback=`${commentaryPlayerName(series.players.find(p=>p.id===d.actor)!)}拆了${d.detail.duration}秒，离爆炸还剩${Number(plant.detail.explodeAt)-d.at}秒。`;
         }
-        if(quote&&beat.category==='map-win'&&['RB-7-14','RB-7-20','RF-7-3'].includes(quote.id))quoteFallback=`${commentaryTeamName(series.teams[round.winner])}以${round.score[round.winner]}比${round.score[1-round.winner]}收下${getMap(round.map).name}。`;
+        if(quote&&beat.category==='map-win'&&['RB-7-14','RB-7-20','RF-7-3'].includes(quote.id))quoteFallback=`${commentaryTeamName(series.teams[round.winner])}以${round.score[round.winner]}比${round.score[1-round.winner]}收下${mapForRound(round).name}。`;
         if(quote&&beat.category==='match-point')quoteFallback=`${commentaryTeamName(series.teams[round.winner])}以${round.score[round.winner]}比${round.score[1-round.winner]}领先，再拿一分就能收图。`;
         if(quote?.id==='RB-7-2'&&beat.category==='match-point-saved')quoteFallback=`${commentaryTeamName(series.teams[round.winner])}顶住了，比分来到${round.score.join(':')}。`;
         if(quote&&beat.category==='close'&&['RQ-8-26','RQ-8-29'].includes(quote.id)&&round.reason==='explode')quoteFallback=`炸弹爆炸，${commentaryTeamName(series.teams[round.winner])}拿下这一分，比分来到${round.score.join(':')}。${beat.facts.scoreMoment??''}`;
         if(quote?.id==='RD-3-7'){
             const anchor=Math.max(...beat.eventIds.map(id=>round.events.findIndex(e=>e.id===id)));
             const plant=round.events.slice(0,anchor+1).find(e=>e.kind==='plant');
-            quoteFallback=plant?`包在${getZone(getMap(round.map),plant.zone!).name}。`:'包还没下。';
+            quoteFallback=plant?`包在${getZone(mapForRound(round),plant.zone!).name}。`:'包还没下。';
         }
         if(quote?.id==='RF-3-6')quoteFallback=quoteFallback.replace('最后一打一，','');
         if(quote?.id==='RW-12-13'){
@@ -631,7 +632,7 @@ export function renderChineseCommentary(beats: CommentaryBeat[], round: RoundRes
         }
         if(round.plans&&!quote&&template?.id==='C091'){
             const plant=round.events.find(e=>beat.eventIds.includes(e.id)&&e.kind==='plant');
-            if(plant)text+=` 下包的是${commentaryPlayerName(series.players.find(p=>p.id===plant.actor)!)}，位置在${getZone(getMap(round.map),plant.zone!).name}，40秒倒计时开始。`;
+            if(plant)text+=` 下包的是${commentaryPlayerName(series.players.find(p=>p.id===plant.actor)!)}，位置在${getZone(mapForRound(round),plant.zone!).name}，40秒倒计时开始。`;
         }
         if(round.plans&&!quote&&template?.id==='WJ-046'){
             const hit=round.events.find(e=>beat.eventIds.includes(e.id)&&e.kind==='damage'&&e.weapon==='HE');

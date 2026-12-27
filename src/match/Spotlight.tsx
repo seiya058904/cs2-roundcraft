@@ -1,6 +1,6 @@
 import {useMemo,useRef} from 'react';
 import type {RoundEvent,RoundResult,Side} from '../domain/types';
-import {getMap} from '../domain/maps';
+import {mapForRound} from '../domain/maps';
 import {BEAT_KINDS} from './usePlayhead';
 
 export interface Moment {key:string;title:string;sub?:string;side?:Side;size:'big'|'mid'}
@@ -15,7 +15,7 @@ export function momentFor(round:RoundResult,events:readonly RoundEvent[],nick:(i
  while(index>=0&&!BEAT_KINDS.has(events[index].kind))index--;
  const e=events[index];if(!e)return null;
  const fighter=(id?:string)=>round.initial.find(f=>f.id===id);
- const zone=(id?:string)=>getMap(round.map).zones.find(z=>z.id===id)?.name;
+ const zone=(id?:string)=>mapForRound(round).zones.find(z=>z.id===id)?.name;
  if(e.kind==='kill'&&e.actor&&e.target){
   const actor=fighter(e.actor),target=fighter(e.target);if(!actor||!target||actor.team===target.team)return null;
   const prefix=events.slice(0,index+1),kills=prefix.filter(k=>k.kind==='kill');

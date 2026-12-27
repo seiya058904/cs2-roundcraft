@@ -7,7 +7,7 @@ export const WEAPONS: Record<string, Weapon> = Object.fromEntries([
 ].map(x => [x.id, x]));
 export const UTILITY_PRICES: Record<string, number> = { smoke: 300, flash: 200, he: 300, fire: 400 };
 export const emptyEquipment = (side: Side): Equipment => ({ weapon: side === 'T' ? 'Glock' : 'USP-S', pistol: side === 'T' ? 'Glock' : 'USP-S', armor: 0, helmet: false, kit: false, utility: [] });
-export function purchase(f: Fighter, policy: BuyPolicy, isAwper: boolean, discipline: number): {
+export function purchase(f: Fighter, policy: BuyPolicy, isAwper: boolean, discipline: number, prioritizeKit=false): {
     spend: number;
     loadout: Equipment;
 } {
@@ -45,6 +45,7 @@ export function purchase(f: Fighter, policy: BuyPolicy, isAwper: boolean, discip
         }
         if (eq.armor > 0 && !eq.helmet && pay(350))
             eq.helmet = true;
+        if (prioritizeKit && f.side==='CT' && !eq.kit && pay(400)) eq.kit=true;
         for (const item of ['smoke', 'flash', 'he', 'fire'])
             if (eq.utility.length < 4 && !eq.utility.includes(item) && pay(item === 'fire' && f.side === 'CT' ? 500 : UTILITY_PRICES[item]))
                 eq.utility.push(item);

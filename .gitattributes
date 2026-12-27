@@ -14,3 +14,4 @@
 /docs/COMMENTARY_MATERIAL_V1.md -text -whitespace
 /docs/PRODUCT_TARGET.md -text -whitespace
 /src/assets/equipment/*LICENSE* -text -whitespace
+/src/assets/radars/LICENSE.txt -text -whitespace

@@ -1,10 +1,11 @@
+import {validatePositions} from './openings';
 import {PLANNED_ENGINES,validateStoredPlan,validatePlanInput} from './battlePlan';
 import { ATTRIBUTE_KEYS, type World, type Series, type Equipment, type Fighter, type TimeoutRules } from './types';
 import { COACH_LABELS } from './rules';
 import { timeoutLimit } from './coach';
 import { COUNT_STAT_KEYS, type PlayerStats } from './statistics';
 import type { Career } from './career';
-import { MAPS, getMap } from './maps';
+import { BATTLE_ENGINE, MAPS, mapForEngine } from './maps';
 import { WEAPONS, UTILITY_PRICES } from './economy';
 import { mapWinner, sidesForRound } from './series';
 import { validateRound } from './invariants';
@@ -70,7 +71,7 @@ function equipment(eq: Equipment) {
 }
 function fighters(list: Fighter[], s: Series, map: string, allowSpawn = false) {
     check(Array.isArray(list) && list.length === 10 && unique(list.map(f => f.id)), '场上选手数量错误');
-    const zones = getMap(map as Series['maps'][number]).zones;
+    const zones = mapForEngine(map as Series['maps'][number],s.engineVersion).zones;
     for (const f of list) {
         check((f.team === 0 || f.team === 1) && s.teams[f.team].startingFive.includes(f.id), '场上队伍归属错误');
         check(['T', 'CT'].includes(f.side) && integer(f.hp, 0, 100) && typeof f.alive === 'boolean' && f.alive === (f.hp > 0), '生命值错误');
@@ -81,7 +82,7 @@ function fighters(list: Fighter[], s: Series, map: string, allowSpawn = false) {
 }
 export function validateSeries(s: Series) {
     check(s.engineVersion === undefined || [...PLANNED_ENGINES,'causal-2026-10-v3'].includes(s.engineVersion), '未知比赛引擎版本');
-    check(s.winProbabilityVersion === undefined || s.winProbabilityVersion === 'wp-v6-1', '未知胜率模型版本');
+    check(s.winProbabilityVersion === undefined || s.winProbabilityVersion === 'wp-v6-1' || s.winProbabilityVersion === 'wp-v7-1', '未知胜率模型版本');
     timeoutRules(s.timeoutRules);
     validateWorld({ teams: s.teams, players: s.players }, false);
     check(typeof s.id === 'string' && integer(s.seed, 0, 0xffffffff) && integer(s.rngState, 0, 0xffffffff), '比赛随机状态错误');
@@ -115,6 +116,7 @@ export function validateSeries(s: Series) {
             number
         ] = [0, 0];
         for (const [ri, r] of m.rounds.entries()) {
+            check(r.topology === (s.engineVersion===BATTLE_ENGINE?'atlas-1':undefined), '地图版本与比赛引擎不匹配');
             check(r.number === ri + 1 && r.map === m.map && (r.winner === 0 || r.winner === 1), '回合编号或赢家错误');
             check(Array.isArray(r.sides) && r.sides.length === 2 && r.sides.every((side, i) => side === sidesForRound(m.startSide, ri)[i]), '回合攻守方错误');
             check(['elimination', 'defuse', 'explode', 'time'].includes(r.reason), '回合结束原因错误');
@@ -124,6 +126,7 @@ export function validateSeries(s: Series) {
                 for(const i of [0,1] as const){
                     validateStoredPlan(r.plans[i],r.sides[i]);
                     validatePlanInput(r.decisions[i],r.sides[i]);
+                    if(r.topology) validatePositions(mapForEngine(m.map,s.engineVersion),r.decisions[i],r.sides[i],s.teams[i].startingFive);
                     check(r.plans[i].tactic===r.decisions[i].tactic,'执行计划与战术不一致');
                 }
             }

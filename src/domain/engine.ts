@@ -3,7 +3,9 @@ import type {BattlePlan} from './battlePlan';
 import { DEFAULT_TIMEOUT_RULES } from './rules';
 import type { Series, Decision, Fighter, RoundEvent, EventKind, TeamIndex, RoundResult, EconomyEntry } from './types';
 import { Random, clamp } from './random';
-import { getMap, getZone, shortestPath, sightRange } from './maps';
+import {blindDuration,setPlay,shot} from './contact';
+import {deployment, deploymentOrder, validatePositions} from './openings';
+import { BATTLE_ENGINE, clearSight, mapForEngine, openingPath, getZone, shortestPath, sightRange } from './maps';
 import { ECONOMY, WEAPONS, emptyEquipment, purchase, purchaseForTeammates } from './economy';
 import { chooseAI, getTactic } from './tactics';
 import { aiTimeout } from './coach';
@@ -25,12 +27,13 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
     const planned = PLANNED_ENGINES.includes(series.engineVersion ?? '');
     // v5: retake utility clears close angles, so established post-plant holders keep less cover.
     const postPlantCover = BROADCAST_ENGINES.includes(series.engineVersion ?? '') ? .1 : .35;
-    const fairOrder = series.engineVersion === 'causal-plans-v6';
+    const atlas = series.engineVersion === BATTLE_ENGINE;
+    const fairOrder = atlas || series.engineVersion === 'causal-plans-v6';
     const modern = planned || series.engineVersion === 'causal-2026-10-v3';
     const ms = series.mapStates.at(-1)!;
     if (ms.winner !== null)
         throw new Error('地图已经结束');
-    const rng = new Random(series.rngState), map = getMap(ms.map), n = ms.rounds.length, sides = sidesForRound(ms.startSide, n);
+    const rng = new Random(series.rngState), map = mapForEngine(ms.map,series.engineVersion), n = ms.rounds.length, sides = sidesForRound(ms.startSide, n);
     for (const index of [0, 1] as const) {
         const decision = manual?.[index];
         if (!decision)
@@ -40,7 +43,8 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             throw new Error('该战术不适用于当前攻守方');
         if (!['auto', 'eco', 'halfBuy', 'forceBuy', 'fullBuy', 'awpPriority'].includes(decision.buy) || !['conservative', 'balanced', 'aggressive'].includes(decision.risk))
             throw new Error('无效回合指令');
-        for (const [id, zone] of Object.entries(decision.positions ?? {})) {
+        if(atlas || decision.via) validatePositions(map,decision,sides[index],series.teams[index].startingFive);
+        else for (const [id, zone] of Object.entries(decision.positions ?? {})) {
             if (!series.teams[index].startingFive.includes(id))
                 throw new Error('只能配置本队首发站位');
             if (zone)
@@ -89,9 +93,10 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         number
     ];
     const emit = (kind: EventKind, data: Partial<Omit<RoundEvent, 'kind' | 'id' | 'at'>> = {}): RoundEvent => { const e: RoundEvent = { id: `r${n + 1}-e${events.length + 1}`, at: now, kind, causes: [], detail: {}, ...data }; events.push(e); return e; };
-    const player = (f: Fighter) => series.players.find(p => p.id === f.id)!;
+    const playerById=new Map(series.players.map(p=>[p.id,p]));
+    const player = (f:Fighter)=>playerById.get(f.id)!;
     const economy: EconomyEntry[] = ms.fighters.map(f => { const effect = ms.effects[f.team]; let policy = effect?.kind === 'economy' && effect.expiresAfterRound >= n + 1 ? 'auto' : decisions[f.team].buy; if (policy === 'auto' && (n === 0 || n === 12))
-        policy = 'fullBuy'; const before = f.cash; const bought = purchase(f, policy, player(f).role === 'AWPer', effect?.kind === 'economy' ? 100 : series.teams[f.team].dynamics.economyDiscipline); emit('buy', { actor: f.id, team: f.team, weapon: f.equipment.weapon, detail: { cashBefore: before, spend: bought.spend, cashAfter: f.cash, armor: f.equipment.armor, helmet: f.equipment.helmet } }); return { playerId: f.id, cashBefore: before, spend: bought.spend, cashAfterBuy: f.cash, loadout: bought.loadout, killRewards: 0, objectiveRewards: 0, teamRewards: 0, cashAtEnd: 0, carriedEquipment: null, lossTierBefore: ms.lossTiers[f.team], lossTierAfter: 0 }; });
+        policy = 'fullBuy'; const before = f.cash; const bought = purchase(f, policy, player(f).role === 'AWPer', effect?.kind === 'economy' ? 100 : series.teams[f.team].dynamics.economyDiscipline, atlas && ['Support','IGL','Anchor'].includes(player(f).role)); emit('buy', { actor: f.id, team: f.team, weapon: f.equipment.weapon, detail: { cashBefore: before, spend: bought.spend, cashAfter: f.cash, armor: f.equipment.armor, helmet: f.equipment.helmet } }); return { playerId: f.id, cashBefore: before, spend: bought.spend, cashAfterBuy: f.cash, loadout: bought.loadout, killRewards: 0, objectiveRewards: 0, teamRewards: 0, cashAtEnd: 0, carriedEquipment: null, lossTierBefore: ms.lossTiers[f.team], lossTierAfter: 0 }; });
     const cashBook = (id: string) => economy.find(e => e.playerId === id)!;
     for (const gift of purchaseForTeammates(ms.fighters, decisions.map(d => d.buy) as [
         Decision['buy'],
@@ -123,6 +128,10 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
     const effect = ms.effects[ctTeam];
     const ctSite = effect?.kind === 'position' && effect.expiresAfterRound >= n + 1 ? effect.site : tactics[ctTeam].site;
     let allocation = ctSite === 'A' ? ['A', 'A', 'A', 'mid', 'B'] : ctSite === 'B' ? ['A', 'mid', 'B', 'B', 'B'] : ['A', 'A', 'mid', 'B', 'B'];
+    const assign = (index:TeamIndex, site:'A'|'B'|'adaptive')=>deployment(map,decisions[index].tactic,site,
+        deploymentOrder(series.players,series.teams[index].startingFive,sides[index]));
+    const defense = atlas ? assign(ctTeam,ctSite) : undefined;
+    const attack = atlas ? assign(tTeam,target) : undefined;
     const destinations = new Map<string, string[]>(), transit = new Map<string, {
         to: string;
         at: number;
@@ -136,7 +145,9 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         cause: string;
     }>();
     const arrivedAt = new Map<string, number>(), entrance = new Map<string, string>();
-    const order = (f: Fighter, to: string) => { destinations.set(f.id, shortestPath(map, f.zone, to).zones.slice(1)); };
+    const order = (f: Fighter, to: string, via?:string) => {
+        destinations.set(f.id, openingPath(map, f.zone, to, via).zones.slice(1));
+    };
     for (const [i, f] of cts.entries()) {
         const assignment = allocation[i];
         let zone = assignment === 'A' ? map.siteA : assignment === 'B' ? map.siteB : map.mid;
@@ -145,12 +156,13 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         if (tactics[ctTeam].id === 'retake')
             zone = i < 3 ? map.ctSpawn : zone;
         // Passive anchors hold covered site corners; pushing the attacker's lane is a different tactic.
+        if(defense) zone=defense[f.id];
         const override = decisions[ctTeam].positions?.[f.id];
         if (override) {
             getZone(map, override);
             zone = override;
         }
-        order(f, zone);
+        order(f, zone,decisions[ctTeam].via?.[f.id]);
     }
     let attackSite = target;
     for (const [i, f] of ts.entries()) {
@@ -159,6 +171,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             lane = target === 'A' ? map.alternateA : map.alternateB;
         if (tactics[tTeam].fake && i < 2)
             lane = target === 'A' ? map.laneB : map.laneA;
+        if(attack) lane=attack[f.id];
         const override = decisions[tTeam].positions?.[f.id];
         if (override) {
             getZone(map, override);
@@ -166,7 +179,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
         }
         const team = series.teams[tTeam], familiarity = team.dynamics.tacticFamiliarity[ms.map + ':' + decisions[tTeam].tactic] ?? 60;
         const coordinationGap = (300 - team.dynamics.execution - familiarity - team.dynamics.chemistry) / 24;
-        order(f, lane);
+        order(f, lane,decisions[tTeam].via?.[f.id]);
         readyAt.set(f.id, Math.max(0, tactics[tTeam].pace - 10) + rng.next() * coordinationGap);
     }
     for (const i of [0, 1] as const) {
@@ -187,7 +200,9 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
     };
     let winner: TeamIndex | null = null, reason: RoundResult['reason'] = 'time';
     let observedAt: number | null = null, observedZone: string | null = null, rotated = false, executing = false;
-    let lastReport = -20;
+    let lastReport = -20, pressure = 0;
+    const regroupUntil = new Map<string,number>();
+    let retriever:string | undefined, dropCause:string | undefined;
     let adapted = false;
     const saving = new Set<string>();
     const ruleStates = new Map<string,{id:string;status:string;team:TeamIndex;actor?:string}>();
@@ -239,7 +254,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                     break;
                 }
             lastDeaths.set(victim.id, { at: now, killer: attacker.id, event: kill.id, zone: victim.zone });
-            for (const ally of ms.fighters.filter(f => f.alive && f.team === victim.team && !transit.has(f.id) && sightRange(map, f.zone, attacker.zone) !== null)) {
+            for (const ally of ms.fighters.filter(f => f.alive && f.team === victim.team && !transit.has(f.id) && (atlas ? !transit.has(attacker.id)&&visible(f,attacker) : sightRange(map, f.zone, attacker.zone) !== null))) {
                 const delay = Math.max(0, Math.round((100 - series.teams[ally.team].dynamics.chemistry) / 35 + (100 - player(ally).attributes.teamwork) / 70));
                 const previous = tradeResponse.get(ally.id);
                 if (previous?.target === attacker.id && previous.readyAt <= now + delay)
@@ -250,6 +265,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             if (victim.hasBomb) {
                 victim.hasBomb = false;
                 bombZone = victim.zone;
+                dropCause = kill.id;
             }
             if (plantAt === null && !ms.fighters.some(f => f.alive && f.team === victim.team)) {
                 winner = (1 - victim.team) as TeamIndex;
@@ -257,23 +273,79 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             }
         }
     }
+    const closeHold = (f: Fighter) => !transit.has(f.id) && now - (arrivedAt.get(f.id) ?? now) >= 4 &&
+        (decisions[f.team].stances?.[f.id] === 'close' || (!decisions[f.team].stances?.[f.id] && f.side === 'CT' && tactics[ctTeam].id === 'passive' && WEAPONS[f.equipment.weapon].category !== 'awp'));
+    const gaps=new Map<string,number>(), routines=new Set<string>();
+    const smokedAt=(zone:string)=>(smokes.get(zone)??0)>now && (gaps.get(zone)??0)<=now;
+    const executeAt=tactics[tTeam].pace+(atlas && tactics[tTeam].id.startsWith('fast')?4:12);
+    const visible=(a:Fighter,b:Fighter)=>{
+        if(modern && a.blindedUntil>now) return false;
+        if(a.zone===b.zone) return true;
+        if(closeHold(a)||closeHold(b)) return false;
+        return modern?clearSight(map,a.zone,b.zone,smokes,now,gaps):sightRange(map,a.zone,b.zone)!==null;
+    };
+    const openingPending=(f:Fighter)=>atlas && decisions[f.team].positions?.[f.id] && destinations.get(f.id)?.length;
+    function arrive(f:Fighter){
+        const travel = transit.get(f.id);
+        if (travel && now >= travel.at) {
+            f.zone = travel.to;
+            transit.delete(f.id);
+            arrivedAt.set(f.id, now);
+            entrance.set(f.id, travel.from);
+            emit('position', { actor: f.id, team: f.team, zone: f.zone, causes: [travel.cause], detail: { from: travel.from, departAt: travel.start, travelSeconds: travel.at - travel.start } });
+        }
+    }
     for (now = 1; now <= 160; now++) {
         const movers = ms.fighters.filter(f => f.alive);
-        for (const f of fairOrder ? initiativeOrder(movers, rng) : movers) {
-            const travel = transit.get(f.id);
-            if (travel && now >= travel.at) {
-                f.zone = travel.to;
-                transit.delete(f.id);
-                arrivedAt.set(f.id, now);
-                entrance.set(f.id, travel.from);
-                emit('position', { actor: f.id, team: f.team, zone: f.zone, causes: [travel.cause], detail: { from: travel.from, departAt: travel.start, travelSeconds: travel.at - travel.start } });
+        const initiative = fairOrder ? initiativeOrder(movers,rng) : movers;
+        if(atlas) initiative.forEach(arrive);
+        // Contested intermediate zones must get an engagement tick before
+        // either side leaves. Uncontested movement still matches the board clock.
+        const exposed = new Set<string>();
+        const entries = new Map<string,number>();
+        if(atlas) for(const f of movers){
+            if(arrivedAt.get(f.id) !== now) continue;
+            for(const enemy of movers){
+                if(enemy.team===f.team||transit.has(enemy.id)||(!visible(f,enemy)&&!visible(enemy,f))) continue;
+                exposed.add(f.id);
+                exposed.add(enemy.id);
             }
+        }
+        for (const f of initiative) {
+            if(!atlas) arrive(f);
             if (transit.has(f.id))
                 continue;
             const route = destinations.get(f.id);
-            if (route?.length && now >= (readyAt.get(f.id) ?? 0)) {
+            const collect = atlas && plantAt===null && f.side==='T' && bombZone===f.zone;
+            if (!collect && !exposed.has(f.id) && (!atlas||f.blindedUntil<=now) && route?.length && now >= (readyAt.get(f.id) ?? 0)) {
                 const next=route[0];
-                if(plans && plans[f.team].smoke==='respect' && (smokes.get(next)??0)>now){
+                // A doorway admits a pair per second. A split through two
+                // independent entries can bring both pairs in at once.
+                const lane=f.zone+'>'+next;
+                if(atlas && (entries.get(lane)??0)>=2) continue;
+                // Opposing traffic on a shared edge meets at the receiving end.
+                // Keep the second mover there until the first arrival is resolved.
+                if(atlas && (f.side==='T'?cts:ts).some(other=>{
+                    const incoming=transit.get(other.id);
+                    return other.alive && incoming?.from===next && incoming.to===f.zone;
+                })) continue;
+                if(atlas && plantAt!==null && f.side==='CT' && next===bombZone && !saving.has(f.id) && plans?.[ctTeam].postPlant!=='retake'){
+                    // Don't trickle into a site alone. Wait at the last doorway for
+                    // another live defender, bounded by the fuse and the kit clock.
+                    const remaining=plantAt+ECONOMY.bombSeconds-now;
+                    const need=shortestPath(map,f.zone,next).seconds+(f.equipment.kit?5:10);
+                    const others=cts.filter(c=>c!==f&&c.alive&&!saving.has(c.id));
+                    const support=others.some(c=>c.zone===next||transit.get(c.id)?.to===next
+                        ||(!transit.has(c.id)&&destinations.get(c.id)?.[0]===next));
+                    if(!regroupUntil.has(f.id)) regroupUntil.set(f.id,now+5);
+                    if(others.length && !support && remaining>need+4 && now<regroupUntil.get(f.id)!){
+                        rule('retake','waiting',f.team,'等队友到达另一侧入口再回防',f.id,f.zone);
+                        continue;
+                    }
+                    if(ruleStates.get('retake:'+f.id)?.status==='waiting')
+                        rule('retake','executing',f.team,support?'队友接应，一同回防':'结束等待，立即回防',f.id,next);
+                }
+                if(plans && plans[f.team].smoke==='respect' && smokedAt(next)){
                     const remaining=plantAt===null?ECONOMY.roundSeconds-now:plantAt+ECONOMY.bombSeconds-now;
                     const travel=shortestPath(map,f.zone,plantAt===null?(f.side==='T'?siteZone():route.at(-1)!):bombZone!).seconds+(f.side==='T'?ECONOMY.plantSeconds:f.equipment.kit?5:10);
                     const smoke=events.slice().reverse().find(e=>e.kind==='smoke'&&e.zone===next);
@@ -285,8 +357,9 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                 } else if(plans && ruleStates.get('smoke:'+f.id)?.status==='waiting') {
                     rule('smoke','completed',f.team,'当前路线不再受烟雾阻挡，恢复推进',f.id,next);
                 }
-                if(plans?.[f.team].smoke==='cross'&&(smokes.get(next)??0)>now)rule('smoke','crossing',f.team,'按指令穿过烟区，继续当前路线',f.id,next,events.filter(e=>e.kind==='smoke'&&e.zone===next).slice(-1).map(e=>e.id));
+                if(plans?.[f.team].smoke==='cross'&&smokedAt(next))rule('smoke','crossing',f.team,'按指令穿过烟区，继续当前路线',f.id,next,events.filter(e=>e.kind==='smoke'&&e.zone===next).slice(-1).map(e=>e.id));
                 const to = route.shift()!;
+                if(atlas) entries.set(lane,(entries.get(lane)??0)+1);
                 const edge = getZone(map, f.zone).paths.find(p => p.to === to);
                 if (!edge)
                     throw new Error('非法瞬移');
@@ -304,22 +377,31 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             if (f.side === 'T' && bombZone === f.zone && plantAt === null && !ts.some(t => t.hasBomb)) {
                 f.hasBomb = true;
                 bombZone = null;
+                if(atlas){
+                    retriever=undefined;
+                    if(executing) order(f,siteZone());
+                }
                 emit('pickup', { actor: f.id, team: f.team, zone: f.zone, detail: { item: 'bomb' } });
             }
         }
         // A defender's first information is actual visible contact or an audible utility event.
-        const closeHold = (f: Fighter) => !transit.has(f.id) && now - (arrivedAt.get(f.id) ?? now) >= 4 &&
-            (decisions[f.team].stances?.[f.id] === 'close' || (!decisions[f.team].stances?.[f.id] && f.side === 'CT' && tactics[ctTeam].id === 'passive' && WEAPONS[f.equipment.weapon].category !== 'awp'));
-        const visible = (a: Fighter, b: Fighter) => (!modern || (a.blindedUntil <= now && (((smokes.get(b.zone) ?? 0) <= now && (smokes.get(a.zone) ?? 0) <= now) || a.zone === b.zone))) && (a.zone === b.zone || (!closeHold(a) && !closeHold(b))) && sightRange(map, a.zone, b.zone) !== null;
         const seenAttackers = ts.filter(t => t.alive && !transit.has(t.id) && cts.some(c => c.alive && !transit.has(c.id) && visible(c, t)));
+        // Reinforce the strongest observed sector, not the first player in role order.
+        const counts={A:0,B:0,mid:0,neutral:0};
+        for(const f of seenAttackers) counts[getZone(map,f.zone).site]++;
+        const strength=(f:Fighter)=>counts[getZone(map,f.zone).site];
+        if(atlas && seenAttackers.length>1) seenAttackers.sort((a,b)=>strength(b)-strength(a));
         const contact = seenAttackers.find(t => getZone(map, t.zone).site === 'A' || getZone(map, t.zone).site === 'B') ?? seenAttackers[0];
-        if (contact && now - lastReport >= 5 && (observedAt === null || observedZone !== contact.zone)) {
+        const contactCount=contact?strength(contact):0;
+        if (contact && now - lastReport >= 5 && (observedAt === null || observedZone !== contact.zone || (atlas && pressure<3 && contactCount>=3))) {
+            pressure=contactCount;
             observedAt = now;
             observedZone = contact.zone;
             rotated = false;
             lastReport = now;
-            emit('sight', { actor: contact.id, team: ctTeam, zone: contact.zone, detail: { observedBy: 'CT', visibleAttackers: seenAttackers.length } });
+            emit('sight', { actor: contact.id, team: ctTeam, zone: contact.zone, detail: { observedBy: 'CT', visibleAttackers: seenAttackers.length, ...(atlas?{inSector:pressure}:{}) } });
         }
+        const throwingFrom=new Set<string>(), handsBusy=new Set<string>();
         const throwers = ms.fighters.filter(f => f.alive && !transit.has(f.id));
         for (const f of fairOrder ? initiativeOrder(throwers, rng) : throwers) {
             if (winner !== null)
@@ -327,35 +409,112 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             if (!f.alive)
                 continue; // Earlier HE in this tick may have killed a queued thrower.
             const foes = ms.fighters.filter(x => x.alive && x.team !== f.team && !transit.has(x.id) && visible(f, x));
+            // The squad spaces throws from the same doorway. A second lane
+            // can still combine its flash or grenade with the first.
+            const throwingLane=f.team+f.zone;
+            if(atlas && throwingFrom.has(throwingLane)) continue;
+            if(atlas&&(f.blindedUntil>now||f.id===defuser||(f.id===planter&&plantAt===null)))continue;
+            const ownFire=fires.get(f.zone);
+            if(atlas && ownFire && ownFire.until>now && ownFire.until-now<=5 && f.blindedUntil<=now
+                && ownFire.actor.team!==f.team && f.equipment.utility.includes('smoke')){
+                f.equipment.utility.splice(f.equipment.utility.indexOf('smoke'),1);
+                throwingFrom.add(throwingLane);
+                const use=emit('smoke',{team:f.team,actor:f.id,zone:f.zone,detail:{item:'smoke',reason:'封烟灭火'}});
+                smokes.set(f.zone,now+18);
+                gaps.delete(f.zone);
+                handsBusy.add(f.id);
+                fires.delete(f.zone);
+                emit('extinguish',{team:f.team,actor:f.id,zone:f.zone,causes:[use.id,ownFire.cause],detail:{item:'smoke'}});
+                continue;
+            }
             const familiarity = series.teams[f.team].dynamics.tacticFamiliarity[ms.map + ':' + decisions[f.team].tactic] ?? 60;
             const reserve=plans && shouldReserveUtility(plans[f.team].utility,f.side,executing,plantAt!==null,foes.some(e=>e.zone===f.zone));
             if(reserve && foes.length && f.equipment.utility.length) rule('utility','waiting',f.team,'保持远处接触，暂时保留道具',f.id,f.zone);
             if(!reserve && ruleStates.get('utility:'+f.id)?.status==='waiting')rule('utility','released',f.team,'进入执行阶段或近点交火，允许使用道具',f.id,f.zone);
-            if (!reserve && foes.length && f.equipment.utility.length && !saving.has(f.id) && rng.next() < .1 + familiarity / 800) {
-                const item = f.equipment.utility.shift()!, enemy = rng.pick(foes), zone = enemy.zone;
-                const utility = emit(item as EventKind, { actor: f.id, team: f.team, zone, detail: { item, familiarity } });
+            const stock=f.equipment.utility;
+            if(reserve||saving.has(f.id)||!stock.length)continue;
+            // A posted defender with a loaded weapon takes the first shot.
+            // Grenades are used from cover or between bursts.
+            if(atlas && f.side==='CT' && foes.length && !lastShot.has(f.id) && plantAt===null) continue;
+            const lastHop=destinations.get(f.id)?.[0];
+            const entry=plantAt===null?siteZone():bombZone!;
+            let plannedThrow=atlas && plantAt===null ? setPlay(map,f,now,executeAt,tactics[ctTeam].id==='retake'):undefined;
+            if(atlas && !plannedThrow&&stock.includes('he')&&lastHop&&(smokes.get(lastHop)??0)>now+2&&(gaps.get(lastHop)??0)<=now
+               &&sightRange(map,f.zone,lastHop))plannedThrow={item:'he',zone:lastHop,reason:'炸烟开视野'};
+            if(atlas && !plannedThrow && stock.includes('flash') && (plantAt!==null?f.side==='CT':f.side==='T'&&now>=executeAt-1)
+                && (lastHop===entry||(!executing&&sightRange(map,f.zone,entry))) && f.zone!==entry
+                && (smokes.get(entry)??0)<=now && movers.some(o=>o.alive&&o!==f&&o.team===f.team&&(o.zone===f.zone||transit.get(o.id)?.to===entry)))
+                plannedThrow={item:'flash',zone:entry,reason:plantAt===null?'掩护队友进点':'回防闪光'};
+            if(plannedThrow){
+                const {item,zone}=plannedThrow;
+                const key=f.team+':'+item+':'+zone;
+                if(routines.has(key)||!stock.includes(item)||(item!=='he'&&((smokes.get(zone)??0)>now||(fires.get(zone)?.until??0)>now)))plannedThrow=undefined;
+                else routines.add(key);
+            }
+            if (plannedThrow || (foes.length && rng.next() < .1 + familiarity / 800)) {
+                const enemy = plannedThrow?undefined:rng.pick(foes), zone=plannedThrow?.zone??enemy!.zone;
+                let choice=plannedThrow?stock.indexOf(plannedThrow.item):0;
+                if(atlas && !plannedThrow){
+                    const smoked=(smokes.get(zone)??0)>now;
+                    const burning=(fires.get(zone)?.until??0)>now;
+                    const pack=foes.filter(o=>o.zone===zone).length>=2;
+                    const priorities=f.side==='CT'&&pack?['fire','he','flash','smoke']
+                        :zone===f.zone?['he','flash']:['flash','he','smoke','fire'];
+                    const item=priorities.find(u=>stock.includes(u)&&!(u==='fire'&&(smoked||burning))
+                        &&!(u==='smoke'&&(smoked||burning)));
+                    if(!item)continue;
+                    choice=stock.indexOf(item);
+                }
+                if(atlas){throwingFrom.add(throwingLane);handsBusy.add(f.id);}
+                const item = stock.splice(choice,1)[0];
+                const utility = emit(item as EventKind, { actor: f.id, team: f.team, zone, detail: { item, familiarity,
+                    ...(atlas?{origin:f.zone,reason:plannedThrow?.reason??'接触投掷'}:{}) } });
                 if (f.side === 'T' && observedAt === null && (!modern || cts.some(c => c.alive && !transit.has(c.id) && (c.zone === zone || sightRange(map, c.zone, zone) !== null)))) {
                     observedAt = now;
                     observedZone = zone;
+                    pressure=1;
                 }
                 if (item === 'smoke') {
                     smokes.set(zone, now + 18);
+                    gaps.delete(zone);
                     const fire = fires.get(zone);
                     if (fire && fire.until > now) {
                         fires.delete(zone);
                         emit('extinguish', { actor: f.id, team: f.team, zone, causes: [utility.id, fire.cause], detail: { item: 'smoke' } });
                     }
                 }
-                if (item === 'fire' && (smokes.get(zone) ?? 0) <= now)
-                    fires.set(zone, { until: now + 7, actor: f, cause: utility.id });
-                if (item === 'flash')
-                    for (const e of foes)
-                        if (rng.next() < player(f).attributes.utility / 110) {
-                            e.blindedUntil = now + 2 + player(f).attributes.utility / 40;
-                            emit('blind', { actor: f.id, target: e.id, zone: e.zone, causes: [utility.id], detail: { until: e.blindedUntil } });
+                if (item === 'fire' && (smokes.get(zone) ?? 0) <= now){
+                    const until=now+(atlas&&f.side==='CT'?5:7);
+                    if(atlas)utility.detail.until=until;
+                    fires.set(zone, { until, actor: f, cause: utility.id });
+                }
+                if(item==='he'&&atlas&&(smokes.get(zone)??0)>now){
+                    utility.detail.gapUntil=Math.min(now+2,smokes.get(zone)!);
+                    gaps.set(zone,utility.detail.gapUntil);
+                }
+                if(atlas&&(item==='flash'||item==='he')){
+                    // Choose a landing point first. Cover and occupancy affect the
+                    // result but never inform a set throw through an unseen doorway.
+                    const cover=getZone(map,zone).cover;
+                    const exposed=movers.filter(o=>o.alive&&o.team!==f.team&&o.zone===zone&&!transit.has(o.id));
+                    for(const other of exposed){
+                        if(item==='flash'){
+                            const duration=blindDuration(player(f),player(other),cover,(arrivedAt.get(other.id)??0)<now-3,rng.next());
+                            if(!duration||other.blindedUntil>=now+duration)continue;
+                            other.blindedUntil=now+duration;
+                            emit('blind',{actor:f.id,target:other.id,zone,causes:[utility.id],detail:{until:other.blindedUntil,duration}});
+                        }else{
+                            const falloff=other===enemy?1:.49+rng.next()*.3;
+                            const blast=(other.equipment.armor>0?48:88)*falloff*(1-cover*.55)*(.72+player(f).attributes.utility/320);
+                            damage(f,other,blast,'HE',utility.id);
                         }
-                if (item === 'he')
-                    damage(f, enemy, 10 + player(f).attributes.utility * .3, 'HE', utility.id);
+                    }
+                }else if (item === 'flash'){
+                    for (const e of foes) if (rng.next() < player(f).attributes.utility / 110) {
+                        e.blindedUntil = now + 2 + player(f).attributes.utility / 40;
+                        emit('blind', { actor: f.id, target: e.id, zone: e.zone, causes: [utility.id], detail: { until: e.blindedUntil } });
+                    }
+                }else if(item==='he')damage(f,enemy!,10+player(f).attributes.utility*.3,'HE',utility.id);
             }
         }
         for (const [zone, fire] of fires)
@@ -375,48 +534,85 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                 attackSite = target;
                 adapted = true;
                 const info = emit('info', { actor: ownIGL.id, team: tTeam, zone: siteZone(), detail: { fromSite: old, toSite: target, observedDefenders: seenDefenders.length, reason: 'IGL 依据已看见的多人防守改变进攻方向' } });
-                for (const f of ts.filter(f => f.alive && !transit.has(f.id)))
+                for (const f of ts.filter(f => f.alive && !transit.has(f.id) && !openingPending(f)))
                     order(f, siteZone());
                 emit('tactic', { team: tTeam, causes: [info.id], detail: { id: decisions[tTeam].tactic, target, adapted: true } });
             }
         }
+        // A committed rush goes through the first doorway without camping there
+        // for the same setup window as a contact or split.
         let canExecute=true;
-        if(plans?.[tTeam].execution==='regroup'&&!executing&&now>=tactics[tTeam].pace+12){
+        if(plans?.[tTeam].execution==='regroup'&&!executing&&now>=executeAt){
             const aliveTs=ts.filter(f=>f.alive);
             const staged=aliveTs.filter(f=>!transit.has(f.id)&&!destinations.get(f.id)?.length&&f.zone!==map.tSpawn).length;
             const travel=Math.max(...aliveTs.map(f=>shortestPath(map,f.zone,siteZone()).seconds))+ECONOMY.plantSeconds;
-            canExecute=regroupReady(aliveTs.length,staged,now,tactics[tTeam].pace+12,ECONOMY.roundSeconds-now,travel);
+            canExecute=regroupReady(aliveTs.length,staged,now,executeAt,ECONOMY.roundSeconds-now,travel);
             rule('regroup',canExecute?'executing':'waiting',tTeam,canExecute?`结束集结等待，${staged} 名队员已就位`:`等待分路队友就位，当前 ${staged}/${aliveTs.length}`);
         }
-        if (!executing && now >= tactics[tTeam].pace + 12 && canExecute) {
+        if (!executing && now >= executeAt && canExecute) {
             executing = true;
             if(plans)rule('execution','executing',tTeam,'进攻队伍开始向目标包点推进',undefined,siteZone());
             for (const f of ts.filter(f => f.alive && !saving.has(f.id))) {
-                if (transit.has(f.id))
+                if (transit.has(f.id) || openingPending(f))
                     continue;
                 order(f, siteZone());
             }
         }
         // Finish paths from staging points after they arrive (including fakes and split routes).
         if (executing)
-            for (const f of ts.filter(f => f.alive && !transit.has(f.id) && !saving.has(f.id)))
-                if (!destinations.get(f.id)?.length && f.zone !== siteZone())
-                    order(f, siteZone());
+            for (const f of ts.filter(f => f.alive && !transit.has(f.id) && !saving.has(f.id))){
+                if(atlas && plantAt!==null && f.zone!==bombZone && sightRange(map,f.zone,bombZone!) && !smokedAt(f.zone)){
+                    // Keep the planted bomb covered from an actual flank. A close
+                    // holder cannot guard the bomb from a neighbouring room.
+                    if(!closeHold(f)&&decisions[tTeam].stances?.[f.id]!=='close'){
+                        destinations.delete(f.id);
+                        continue;
+                    }
+                }
+                if (!destinations.get(f.id)?.length && f.zone !== siteZone()) order(f, siteZone());
+            }
+        if(atlas && bombZone && plantAt===null){
+            // Send one survivor to the known C4 drop. Keep that assignment in transit.
+            const drop=bombZone;
+            const runner=ts.find(f=>f.id===retriever&&f.alive)??ts.filter(f=>f.alive&&!transit.has(f.id))
+                .sort((a,b)=>shortestPath(map,a.zone,drop).seconds-shortestPath(map,b.zone,drop).seconds)[0];
+            if(runner&&!transit.has(runner.id)){
+                if(runner.id!==retriever){
+                    retriever=runner.id;
+                    emit('info',{team:tTeam,actor:runner.id,zone:drop,causes:dropCause?[dropCause]:[],
+                        detail:{reason:'就近回收掉落的炸弹',recoverBomb:true}});
+                }
+                order(runner,drop);
+            }
+        }
         const preparation = series.teams[ctTeam].dynamics.mapPreparation[ms.map];
+        const responseTime=Math.max(1,16-series.teams[ctTeam].dynamics.communication/10-preparation/20);
+        const urgency=atlas&&pressure>=3?2:0;
         if(plans?.[ctTeam].rotation==='hold' && observedAt!==null && plantAt===null)rule('rotation','held',ctTeam,'接到接触报告，按指令保持当前防区',undefined,observedZone??undefined,events.filter(e=>e.kind==='sight').slice(-1).map(e=>e.id));
-        if (plans?.[ctTeam].rotation!=='hold' && decisions[ctTeam].adaptive && observedAt !== null && (!modern || now - observedAt <= 12) && !rotated && now >= observedAt + Math.max(1, 16 - series.teams[ctTeam].dynamics.communication / 10 - preparation / 20) + (tactics[ctTeam].id === 'fastRotate' ? -2 : 0)) {
+        if ((!atlas || plantAt===null) && plans?.[ctTeam].rotation!=='hold' && decisions[ctTeam].adaptive && observedAt !== null && (!modern || now - observedAt <= 12) && !rotated && now >= observedAt + responseTime + (tactics[ctTeam].id === 'fastRotate' ? -2 : 0) - urgency) {
             rotated = true;
             const seen = getZone(map, observedZone!).site;
             const dest = seen === 'A' ? map.siteA : seen === 'B' ? map.siteB : map.mid;
-            emit('info', { team: ctTeam, zone: observedZone!, detail: { delay: now - observedAt, observedAt, informationAge: now - observedAt } });
+            emit('info', { team: ctTeam, zone: observedZone!, detail: { delay: now - observedAt, observedAt, informationAge: now - observedAt, ...(atlas?{inSector:pressure}:{}) } });
             // No secret T target is used here: only the first observed zone.
             if (seen === 'A' || seen === 'B') {
                 const opposite = seen === 'A' ? map.siteB : map.siteA;
-                const candidates = cts.filter(f => f.alive && !transit.has(f.id) && f.zone !== dest && !destinations.get(f.id)?.includes(dest));
+                const candidates = cts.filter(f => f.alive && !transit.has(f.id)
+                    && !openingPending(f) && (!atlas || !seenAttackers.some(enemy=>visible(f,enemy))) && f.zone !== dest && !destinations.get(f.id)?.includes(dest));
                 const anchor = candidates.find(f => modern ? getZone(map, f.zone).site === getZone(map, opposite).site : f.zone === opposite);
                 const responders = candidates.filter(f => f !== anchor || (!modern && tactics[ctTeam].id === 'fastRotate')).sort((a, b) => shortestPath(map, a.zone, dest).seconds - shortestPath(map, b.zone, dest).seconds);
-                for (const f of responders.slice(0, tactics[ctTeam].id === 'fastRotate' ? 4 : 2))
+                const limit = atlas ? (pressure>=3?3:pressure<=1 && tactics[ctTeam].id!=='fastRotate'?1:2)
+                                    : tactics[ctTeam].id === 'fastRotate' ? 4 : 2;
+                for (const f of responders.slice(0,limit))
                     order(f, dest);
+            }
+        }
+        if(atlas && tactics[ctTeam].id==='earlyInfo' && observedAt===now && plantAt===null){
+            for(const scout of cts.filter(f=>f.alive&&!transit.has(f.id)&&!decisions[ctTeam].positions?.[f.id])){
+                if(![map.laneA,map.laneB].includes(scout.zone)||!seenAttackers.some(t=>visible(scout,t))) continue;
+                const dest=scout.zone===map.laneA?map.siteA:map.siteB;
+                order(scout,dest);
+                emit('info',{actor:scout.id,team:ctTeam,zone:scout.zone,detail:{reason:'前探确认接触，回撤守点',fallBack:dest}});
             }
         }
         if (plantAt !== null)
@@ -426,32 +622,39 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
                 const unfavorable=hopeless && decisions[f.team].risk !== 'aggressive' && player(f).attributes.gameSense >= 65 && WEAPONS[f.equipment.weapon].price >= 1050;
                 const safeSave = plans ? shouldSave(plans[ctTeam].postPlant,remaining,required,unfavorable) : remaining <= required || unfavorable;
                 if(plans && unfavorable && !safeSave) rule('retake','executing',ctTeam,'人数不利，按指令继续回防',f.id,bombZone!,events.filter(e=>e.kind==='plant').map(e=>e.id));
+                if(atlas&&f.zone===bombZone)destinations.delete(f.id);
                 if (safeSave && f.zone !== bombZone) {
                     saving.add(f.id);
                     order(f, map.ctSpawn);
                     emit('save', { actor: f.id, team: f.team, zone: f.zone, weapon: f.equipment.weapon, detail: { decision: true, reason: remaining <= required ? '无法及时到达并拆包' : '人数劣势，保留长枪', remaining, required } });
                 }
-                else if (f.zone !== bombZone && !destinations.get(f.id)?.length)
+                else if (f.zone !== bombZone && (atlas ? destinations.get(f.id)?.at(-1)!==bombZone : !destinations.get(f.id)?.length))
                     order(f, bombZone!);
             }
-        const shooters = ms.fighters.filter(f => f.alive && !transit.has(f.id)).map(f => ({ f, priority: rng.next() })).sort((a, b) => a.priority - b.priority).map(x => x.f);
+        // An established angle has initiative over an exposed arrival. Blind or
+        // smoked-off defenders still need a legal sightline before they can fire.
+        const holding = (f:Fighter) => now-(arrivedAt.get(f.id)??now)>=3
+            && (plantAt===null ? f.side==='CT' : f.side==='T');
+        const shooters = ms.fighters.filter(f => f.alive && !transit.has(f.id)).map(f => ({ f, priority: rng.next() - (atlas && exposed.has(f.id) && holding(f) ? .62 : 0) })).sort((a, b) => a.priority - b.priority).map(x => x.f);
         for (const f of shooters) {
             if (winner !== null)
                 break;
-            if (!f.alive || (planter === f.id && plantStart !== null && plantAt === null) || (defuser === f.id && defuseStart !== null) || now - (lastShot.get(f.id) ?? -10) < (WEAPONS[f.equipment.weapon].category === 'awp' ? 3 : 2))
+            if (!f.alive || handsBusy.has(f.id) || (planter === f.id && plantStart !== null && plantAt === null) || (defuser === f.id && defuseStart !== null) || now - (lastShot.get(f.id) ?? -10) < (WEAPONS[f.equipment.weapon].category === 'awp' ? 3 : atlas && WEAPONS[f.equipment.weapon].category!=='pistol' ? 1 : 2))
                 continue;
             const response = tradeResponse.get(f.id);
             const foes = ms.fighters.filter(e => e.alive && e.team !== f.team && !transit.has(e.id) && visible(f, e) && !(response?.target === e.id && now < response.readyAt));
             if (!foes.length)
                 continue;
             // Narrow entrances expose a lead pair, with the rest providing trades rather than five simultaneous guns.
-            if (f.side === 'T' && plantAt === null) {
+            if (f.side === 'T' && (plantAt === null || atlas)) {
                 const entry = entrance.get(f.id);
-                const peers = ts.filter(t => t.alive && !transit.has(t.id) && t.zone === f.zone && entrance.get(t.id) === entry).sort((a, b) => player(b).attributes.entry - player(a).attributes.entry);
+                const peers = ts.filter(t => t.alive && !transit.has(t.id) && t.zone === f.zone && ((atlas && (plantAt!==null || ![map.siteA,map.siteB].includes(f.zone))) || entrance.get(t.id) === entry)).sort((a, b) => player(b).attributes.entry - player(a).attributes.entry);
                 if (peers.indexOf(f) >= 2 && foes.some(e => e.zone === f.zone || getZone(map, e.zone).site === getZone(map, f.zone).site))
                     continue;
             }
-            const enemy = (modern && response && now >= response.readyAt ? foes.find(e => e.id === response.target) : undefined) ?? foes.sort((a, b) => a.hp - b.hp || a.id.localeCompare(b.id))[0];
+            const threat=(o:Fighter)=>(o.zone===f.zone?4:0)+((lastShot.get(o.id)??-10)>=now-1?2:0)
+                +(now-(arrivedAt.get(o.id)??0)<=1?1:0);
+            const enemy = (modern && response && now >= response.readyAt ? foes.find(e => e.id === response.target) : undefined) ?? foes.sort((a,b)=>atlas?threat(b)-threat(a):a.hp-b.hp||a.id.localeCompare(b.id))[0];
             lastShot.set(f.id, now);
             const gun = WEAPONS[f.equipment.weapon], p = player(f), team = series.teams[f.team];
             const zone = getZone(map, enemy.zone), range = closeHold(f) || closeHold(enemy) ? 'close' : sightRange(map, f.zone, enemy.zone)!, ri = range === 'close' ? 0 : range === 'mid' ? 1 : 2;
@@ -461,22 +664,30 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             const tactical = (f.side === 'CT' ? (p.attributes.defense - 70) / 450 : events.some(e => e.kind === 'kill') ? 0 : (p.attributes.entry - 70) / 350);
             const synergy = Math.min(.08, (allies - 1) * p.attributes.teamwork / 2000);
             const mapSkill = (p.mapProficiency[ms.map] - 70) / 600;
-            const blindness = f.blindedUntil > now ? .22 : 1, smoke = (smokes.get(enemy.zone) ?? 0) > now ? .48 : 1;
+            const blindness = f.blindedUntil > now ? .22 : 1, smoke = smokedAt(enemy.zone) ? .48 : 1;
             const belief = (team.dynamics.belief - 70) / 1500;
             const enemyAttacking = enemy.side === 'T' && plantAt === null;
             const established = now - (arrivedAt.get(enemy.id) ?? 0) >= 4 && !enemyAttacking;
-            const cover = zone.cover * (established ? (plantAt !== null && enemy.side === 'T' ? postPlantCover : .35) : .04);
-            const movingPenalty = now - (arrivedAt.get(f.id) ?? 0) < 2 ? .12 : 0;
+            const crossfire = atlas && established && !enemyAttacking && plantAt===null
+                && cts.some(c=>c!==enemy&&c.alive&&c.zone!==enemy.zone&&!transit.has(c.id)&&visible(c,f));
+            // A fixed percentage-point deduction once drove e.g. a ranged Glock
+            // to the minimum hit chance regardless of the shooter's attributes.
+            const exposureScale=atlas && gun.category==='pistol' ? Math.min(1,gun.accuracy[ri]/.73) : 1;
+            const cover = exposureScale * zone.cover * (established ? (plantAt !== null && enemy.side === 'T' ? postPlantCover : crossfire ? .64 : atlas ? .53 : .35) : .04);
+            const movingPenalty = now - (arrivedAt.get(f.id) ?? 0) < 2 ? exposureScale*(atlas&&plantAt===null&&f.side==='T'&&gun.category!=='pistol'?.21:.12) : 0;
             const chance = clamp((gun.accuracy[ri] + aim + role + positioning + tactical + synergy + mapSkill + (lone ? (p.attributes.clutch - 70) / 350 : 0) + (form.get(f.id) ?? 0) + belief - cover - movingPenalty) * blindness * smoke, .035, .94);
-            const duel = emit('duel', { actor: f.id, target: enemy.id, team: f.team, zone: enemy.zone, weapon: gun.id, detail: { range, chance, aim, role, positioning, tactical, synergy, mapSkill, blindness, smoke, allies, cover, movingPenalty } });
+            const duel = emit('duel', { actor: f.id, target: enemy.id, team: f.team, zone: enemy.zone, weapon: gun.id, detail: { ...(crossfire?{crossfire:true}:{}), range, chance, aim, role, positioning, tactical, synergy, mapSkill, blindness, smoke, allies, cover, movingPenalty } });
             const hitShot = rng.next() < chance;
             if (planned) duel.detail.hit = hitShot;
             if (hitShot) {
-                const headshot = rng.next() < .1 + p.attributes.aim / 650;
-                duel.detail.headshot = headshot;
-                const armored = enemy.equipment.armor > 0 && (!headshot || enemy.equipment.helmet);
-                const armorFactor = armored ? gun.penetration : 1;
-                damage(f, enemy, gun.damage * (headshot ? 3 : 1) * armorFactor, gun.id, duel.id);
+                const roll=rng.next();
+                const impact=atlas?shot(gun,range,p.attributes.aim,enemy,roll):undefined;
+                const headshot=impact?impact.part==='head':roll<.1+p.attributes.aim/650;
+                duel.detail.headshot=headshot;
+                if(impact)duel.detail.hitGroup=impact.part;
+                const armored=impact?.armored??(enemy.equipment.armor>0 && (!headshot || enemy.equipment.helmet));
+                const armorFactor=armored?gun.penetration:1;
+                damage(f,enemy,impact?.amount??gun.damage*(headshot?3:1)*armorFactor,gun.id,duel.id);
                 if (armored)
                     enemy.equipment.armor = Math.max(0, enemy.equipment.armor - 5);
             }
@@ -521,7 +732,8 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
             }
         }
         else {
-            const defender = ca.find(f => !transit.has(f.id) && f.zone === bombZone);
+            const available=ca.filter(f=>!transit.has(f.id)&&f.zone===bombZone);
+            const defender=atlas ? available.find(f=>f.id===defuser)??available.find(f=>f.equipment.kit)??available[0] : available[0];
             const clearRequired=plans?.[ctTeam].postPlant==='clear'&&ta.length>0;
             if(defender && clearRequired)rule('clear','waiting',ctTeam,'已到达包点，按指令先清除剩余对手再拆包',defender.id,bombZone!);
             if(defender && !clearRequired && ruleStates.get('clear:'+defender.id)?.status==='waiting')rule('clear','completed',ctTeam,'对手已经清空，可以开始拆包',defender.id,bombZone!,events.filter(e=>e.kind==='kill').slice(-1).map(e=>e.id));
@@ -599,6 +811,7 @@ export function resolveRound(series: Series, manual?: Partial<Record<TeamIndex, 
     }
     ms.score[winner]++;
     const result: RoundResult = { number: n + 1, map: ms.map, sides, decisions: structuredClone(decisions), winner, reason, events, economy, initial, final: structuredClone(ms.fighters), commentary: [], score: [...ms.score] };
+    if(atlas) result.topology='atlas-1';
     if(plans) result.plans=structuredClone(plans);
     result.commentary = renderCommentary(result, series);
     ms.rounds.push(result);

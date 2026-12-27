@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-27 — Seven-map scouting, combat and review
+
+- Preview both sides on seven maps, set an intermediate waypoint, and follow confirmed arrivals. Nuke keeps upper and lower routes separate. Minimaps by [setpos.gg](https://setpos.gg) under [CC BY 4.0](src/assets/radars/LICENSE.txt).
+- New series use `causal-plans-v7` and `wp-v7-1`. Openings, trades, crossfires, utility, smoke gaps, armor and retake timings use the same event stream as the observer. Prior series keep their original engines.
+- Inspect each kill, grenade and damage event in the revealed timeline. See the [simulation audit and limits](docs/ATLAS_REPORT.md).
+
 ## 2026-12-27 — Tactical map and movement replay
 
 - Plan opening positions on all seven region diagrams. Preview shortest routes and standard sight lines, then apply the draft to the existing manual controls.

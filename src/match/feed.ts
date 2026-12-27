@@ -1,21 +1,22 @@
+import {flashHelper} from '../domain/contact';
 import type {RoundEvent, RoundResult, TeamIndex} from '../domain/types';
 
-export interface KillItem {id: string; at: number; actor: string; target: string; actorTeam: TeamIndex; weapon: string; headshot: boolean; throughSmoke: boolean; trade: boolean; utility: boolean}
+export interface KillItem {id: string; at: number; actor: string; target: string; actorTeam: TeamIndex; weapon: string; headshot: boolean; throughSmoke: boolean; trade: boolean; utility: boolean; flash?:string; damage?:number; hitGroup?:string}
 /** Kill feed rows for the events revealed so far (newest first). Headshot comes from the duel behind the killing damage. */
 export function killFeed(round: RoundResult, revealed: readonly RoundEvent[]): KillItem[] {
-  const byId = new Map(round.events.map(e => [e.id, e]));
+  const byId = new Map(revealed.map(e => [e.id, e]));
   const teamOf = new Map(round.initial.map(f => [f.id, f.team]));
-  const shown = new Set(revealed.map(e => e.id));
-  const trades = round.events.filter(e => e.kind === 'trade');
-  return round.events.filter(e => e.kind === 'kill' && shown.has(e.id) && e.actor && e.target).map(kill => {
+  const trades = revealed.filter(e => e.kind === 'trade');
+  return revealed.filter(e => e.kind === 'kill' && e.actor && e.target).map(kill => {
     const damage = kill.causes.map(id => byId.get(id)).find(e => e?.kind === 'damage');
     const duel = damage?.causes.map(id => byId.get(id)).find(e => e?.kind === 'duel');
     const weapon = kill.weapon ?? '';
     return {
       id: kill.id, at: kill.at, actor: kill.actor!, target: kill.target!, actorTeam: teamOf.get(kill.actor!) ?? 0, weapon,
       headshot: duel?.detail.headshot === true, throughSmoke: typeof duel?.detail.smoke === 'number' && duel.detail.smoke < 1,
-      trade: trades.some(t => t.actor === kill.actor && Math.abs(t.at - kill.at) <= 1 && (t.causes.includes(kill.id) || t.at === kill.at)),
-      utility: weapon === 'HE' || weapon === 'fire',
+      trade: trades.some(t => t.actor === kill.actor && t.causes.includes(kill.id)),
+      utility: weapon === 'HE' || weapon === 'fire',damage:damage?.damage,
+      hitGroup:duel?.detail.hitGroup as string|undefined,flash:flashHelper(revealed,kill)?.actor,
     };
   }).reverse();
 }

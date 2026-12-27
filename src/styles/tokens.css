@@ -13,6 +13,9 @@
   --surface-2: #1b2127;
   --surface-3: #232a31;
   --surface-hover: #29313a;
+  --floor: #374551;
+  --wall: #647584;
+  --smoke: rgb(205 212 216 / .36);
   --line-soft: #1f262c;
   --line: #2a3239;
   --line-strong: #3b4650;
@@ -76,6 +79,7 @@
   --dur-fast: 140ms;
   --dur: 220ms;
   --dur-slow: 320ms;
+  --dur-action: 540ms;
   --ease: cubic-bezier(.2, .7, .2, 1);
   --ease-out: cubic-bezier(.16, 1, .3, 1);
   --ease-spring: cubic-bezier(.34, 1.56, .64, 1);

@@ -1,4 +1,4 @@
-import {getMap,getZone} from './maps';
+import {mapForRound,getZone} from './maps';
 import type { Decision, Side, Team, MapState, TeamIndex } from './types';
 import { Random } from './random';
 export interface Tactic {
@@ -23,17 +23,28 @@ export const defaultDecision = (side: Side): Decision => ({ tactic: side === 'T'
 export function chooseAI(team: Team, index: TeamIndex, map: MapState, side: Side, rng: Random, observedOnly = false): Decision {
     const pool = TACTICS.filter(t => t.side === side);
     let tactic = rng.pick(pool);
-    const recent = map.rounds.slice(-5).map(r => {
+    const history=map.rounds.slice(-5);
+    const atlas=history.at(-1)?.topology;
+    const recent = history.filter(r=>!atlas || r.sides[index]===side).map(r => {
         if(!observedOnly)return getTactic(r.decisions[index === 0 ? 1 : 0].tactic).site;
         // Public plant or this team's actual sight report; never inspect a hidden preset ID.
         const known=r.events.filter(e=>e.zone&&(e.kind==='plant'||(e.kind==='sight'&&e.team===index))).at(-1);
-        const site=known?.zone?getZone(getMap(map.map),known.zone).site:undefined;
+        const site=known?.zone?getZone(mapForRound(r),known.zone).site:undefined;
         return site==='A'||site==='B'?site:'adaptive';
     });
     if (side === 'CT' && recent.length >= 3 && rng.next() < team.dynamics.adaptability / 140) {
         const a = recent.filter(s => s === 'A').length, b = recent.filter(s => s === 'B').length;
         if (a >= 3 || b >= 3)
             tactic = getTactic(a > b ? 'stackA' : 'stackB');
+    }
+    if(atlas && side==='T'){
+        // After two failed hits on one site, change the point of attack. Only
+        // our own execution calls count, never the defending team's preset.
+        const failures=history.slice(-2).filter(r=>r.sides[index]==='T'&&r.winner!==index)
+            .map(r=>r.events.filter(e=>e.kind==='tactic'&&e.team===index&&e.detail.target).at(-1)?.detail.target);
+        const last=failures[0];
+        if(failures.length===2 && (last==='A'||last==='B') && last===failures[1] && rng.next()<team.dynamics.adaptability/130)
+            tactic=getTactic(last==='A'?'splitB':'splitA');
     }
     return { tactic: tactic.id, buy: 'auto', risk: 'balanced', adaptive: true };
 }

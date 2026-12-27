@@ -69,22 +69,31 @@ export interface World {
     teams: Team[];
     players: Player[];
 }
+export type Point = [number, number];
 export interface Zone {
+    point?: Point;
+    label?: string;
+    lower?: boolean;
     id: string;
     name: string;
     site: 'A' | 'B' | 'mid' | 'neutral';
     cover: number;
     range: 'close' | 'mid' | 'long';
     paths: {
+        bends?: Point[];
         to: string;
         seconds: number;
     }[];
     sightlines: {
+        ray?: [Point,Point];
+        through?: string;
         to: string;
         range: 'close' | 'mid' | 'long';
     }[];
 }
 export interface GameMap {
+    // The first two are supporting crossfires, the last is the central overwatch.
+    holds?: [string, string, string];
     id: MapId;
     name: string;
     zones: Zone[];
@@ -174,6 +183,7 @@ export interface Decision {
     risk: 'conservative' | 'balanced' | 'aggressive';
     adaptive: boolean;
     positions?: Record<string, string>;
+    via?: Record<string, string>;
     stances?: Record<string, 'close' | 'standard'>;
 }
 export interface TimeoutEffect {
@@ -204,6 +214,7 @@ export interface CommentarySegment {
     quoteSource?: string;
 }
 export interface RoundResult {
+    topology?: 'atlas-1';
     plans?: [BattlePlan,BattlePlan];
     number: number;
     map: MapId;
@@ -260,7 +271,7 @@ export interface VetoAction {
 export interface Series {
     engineVersion?: string;
     /** Omitted in existing saves: keep their original analyst numbers and narration. */
-    winProbabilityVersion?: 'wp-v6-1';
+    winProbabilityVersion?: 'wp-v6-1' | 'wp-v7-1';
     higherSeed?: TeamIndex;
     timeoutRules?: TimeoutRules;
     id: string;

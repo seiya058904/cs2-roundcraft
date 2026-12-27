@@ -1,33 +1,82 @@
 import {expect,it} from 'vitest';
+import {frame,labels,labelScale,tracks} from '../src/match/radarLayout';
 import {newWorld} from '../src/data';
-import {getMap,MAPS} from '../src/domain/maps';
+import {clearSight,getMap,getZone,MAPS,shortestPath} from '../src/domain/maps';
 import {autoVeto,createSeries} from '../src/domain/series';
 import {resolveRound} from '../src/domain/engine';
 import {defaultDecision} from '../src/domain/tactics';
 import {commentarySnapshot,snapshotAt} from '../src/domain/replay';
-import {keyMoments,layouts,mapActivity,markers,openingReport,openingRoutes,replayStops} from '../src/match/mapProjection';
+import {along,detours,keyMoments,location,previewOrders,segment,mapActivity,markers,openingReport,openingRoutes,replayStops} from '../src/match/mapProjection';
 import type {RoundEvent} from '../src/domain/types';
 
-it('each of the seven schematics covers all regions and no corridor crosses an unrelated room',()=>{
+it('all seven charts share directed geometry with the simulator, clear labels and hit targets',()=>{
   for(const map of MAPS){
-    const points=layouts[map.id];
-    expect(points.length).toBe(map.zones.length);
-    for(const [i,zone] of map.zones.entries()){
-      const [x,y]=points[i];
-      expect(x>=54&&x<=486&&y>=32&&y<=264).toBe(true);
-      for(const [j,[u,v]] of points.entries()){
-        if(j===i)continue;
-        expect(Math.abs(x-u)>=100||Math.abs(y-v)>=60).toBe(true);
-        for(const edge of zone.paths){
-          if(map.zones[j].id===edge.to) continue;
-          const [a,b]=points[map.zones.findIndex(z=>z.id===edge.to)];
-          for(let step=1;step<100;step++){
-            const dx=Math.abs(x+(a-x)*step/100-u),dy=Math.abs(y+(b-y)*step/100-v);
-            if(dx<55&&dy<31)throw new Error(`${zone.id} → ${edge.to} crosses ${map.zones[j].id}`);
-          }
+    expect(map.zones.length).toBeGreaterThanOrEqual(22);
+    const pins=labels(map), k=labelScale(map);
+    const [left,top,w,h]=frame(map);
+    for(const [index,z] of map.zones.entries()){
+      const [x,y]=location(map,z.id);
+      expect(x>=0&&x<1024&&y>=0&&y<1024,z.id).toBe(true);
+      expect(new Set(z.paths.map(p=>p.to)).size).toBe(z.paths.length);
+      const [px,py]=pins[index];
+      expect(px>=left+34*k&&px<=left+w-34*k&&py>=top+19*k&&py<=top+h-19*k,z.id).toBe(true);
+      for(const [a,b] of pins.slice(0,index)){
+        expect(Math.abs(px-a)>=70*k||Math.abs(py-b)>=39*k,z.id+' overlaps an earlier label').toBe(true);
+      }
+      for(const p of z.paths){
+        const path=segment(map,z.id,p.to),end=getZone(map,p.to);
+        expect(p.seconds).toBeGreaterThan(0);
+        expect(path[0]).toEqual(z.point);
+        expect(tracks(map,z.id,p.to)).toHaveLength(z.lower===end.lower?1:2);
+        expect(path.at(-1)).toEqual(end.point);
+        if(end.paths.some(e=>e.to===z.id)) expect(segment(map,p.to,z.id)).toEqual(path.slice().reverse());
+        const mid=along(path,.5);
+        expect(Number.isFinite(mid.x+mid.y+mid.angle)).toBe(true);
+      }
+      for(const angle of z.sightlines){
+        expect(getZone(map,angle.to).sightlines).toContainEqual({...angle,to:z.id,ray:angle.ray?.slice().reverse()});
+        if(angle.through){
+          getZone(map,angle.through);
+          const smoke=new Map([[angle.through,19]]);
+          expect(clearSight(map,z.id,angle.to,smoke,18)).toBe(false);
+          expect(clearSight(map,angle.to,z.id,smoke,19)).toBe(true);
         }
       }
     }
+  }
+});
+
+it('a drop is directional, and simultaneous floors have no accidental shortcuts',()=>{
+  const nuke=getMap('nuke'), mirage=getMap('mirage'),anubis=getMap('anubis');
+  expect(nuke.zones.flatMap(z=>z.lower?[]:z.paths.filter(e=>getZone(nuke,e.to).lower))).toHaveLength(3);
+  expect(shortestPath(nuke,nuke.siteA,nuke.siteB).zones).toContain('nuke-9');
+  expect(segment(mirage,'mirage-10',mirage.mid)).not.toHaveLength(0);
+  expect(segment(mirage,mirage.mid,'mirage-10')).toEqual([]);
+  expect(segment(anubis,'anubis-13','anubis-8')).toEqual([]);
+  expect(segment(anubis,'anubis-20','anubis-21')).toEqual([]);
+  const path=shortestPath(mirage,mirage.tSpawn,mirage.siteA);
+  path.zones.splice(0);
+  expect(shortestPath(mirage,mirage.tSpawn,mirage.siteA).zones.length).toBeGreaterThan(2);
+});
+
+it('preview and movement agree through a waypoint, and invalid detours fail before spending or RNG',()=>{
+  const s=createSeries(newWorld(),'team-3','team-7',3,20261005);autoVeto(s);
+  const map=getMap(s.maps[0]), id=s.teams[0].startingFive[0];
+  const decision={...defaultDecision('T'),tactic:'splitB',positions:{[id]:map.siteB},via:{[id]:'nuke-9'}};
+  const before=JSON.stringify(s);
+  expect(detours(map,'T',map.siteB).map(z=>z.id)).toContain('nuke-9');
+  expect(()=>resolveRound(s,{0:{...decision,via:{[id]:map.siteB}}})).toThrow();
+  expect(()=>resolveRound(s,{0:{...decision,via:{[id]:map.ctSpawn}}})).toThrow();
+  expect(()=>resolveRound(s,{0:{...decision,via:{[id]:'mirage-2'}}})).toThrow();
+  const {routes}=previewOrders(map,s,0,'T',decision);
+  expect(JSON.stringify(s)).toBe(before);
+  expect(routes[0].zones).toContain('nuke-9');
+  const r=resolveRound(s,{0:decision});
+  const trace=r.events.filter(e=>e.kind==='position'&&e.actor===id).map(e=>e.zone);
+  expect(trace.slice(0,routes[0].zones.length)).toEqual(routes[0].zones);
+  for(const p of routes){
+    const move=r.events.find(e=>e.kind==='move'&&e.actor===p.id);
+    expect(move?.detail.to).toBe(p.zones[1]);
   }
 });
 
@@ -37,14 +86,14 @@ it('uses actual routes and confirmed arrivals, including positions reassigned by
   const map=getMap(s.maps[0]),team=s.teams[0],id=team.startingFive[0];
   const positions={[id]:map.laneB};
   const planned=openingRoutes(map,team,'T',positions);
-  expect(planned[0].zones).toEqual([map.tSpawn,map.laneB]);
+  expect(planned[0].zones).toEqual([map.tSpawn,'nuke-11','nuke-12',map.laneB]);
   expect(planned[0].seconds).toBe(10);
   expect(planned.slice(1).every(p=>p.seconds===0)).toBe(true);
   const r=resolveRound(s,{0:{...defaultDecision('T'),positions}});
   const report=openingReport(r,0);
   const arrival=r.events.find(e=>e.kind==='position'&&e.actor===id&&e.zone===map.laneB);
   expect(arrival).toBeDefined();
-  expect(report).toEqual([{id,zone:map.laneB,arrival}]);
+  expect(report).toMatchObject([{id,zone:map.laneB,arrival,outcome:arrival}]);
   expect(openingReport({...r,events:r.events.filter(e=>e!==arrival)},0)[0].arrival).toBeUndefined();
   expect(openingReport(r,1)).toEqual([]);
 });

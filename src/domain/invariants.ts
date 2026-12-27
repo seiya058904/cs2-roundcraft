@@ -1,14 +1,16 @@
 import type { RoundResult } from './types';
-import { getMap, getZone, sightRange } from './maps';
+import { clearSight, mapForRound, getZone, sightRange } from './maps';
 import { ECONOMY, WEAPONS } from './economy';
 export function validateRound(r: RoundResult): string[] {
     const issues: string[] = [];
     const check = (v: boolean, message: string) => { if (!v)
         issues.push(message); };
-    const map = getMap(r.map);
+    const map = mapForRound(r);
     check(r.initial.length === 10 && new Set(r.initial.map(f => f.id)).size === 10, '首发不是唯一十人');
     check(r.initial.every(f => f.alive && f.hp === 100), '初始生命状态错误');
-    const fighterIds = new Set(r.initial.map(f => f.id));
+    const teams = new Map(r.initial.map(f => [f.id,f.team]));
+    const fighterIds = new Set(teams.keys());
+    const smoke=new Map<string,number>(),gaps=new Map<string,number>();
     const zones = new Map(r.initial.map(f => [f.id, f.zone]));
     const equipment = new Map(r.initial.map(f => [f.id, structuredClone(f.equipment)]));
     const moving = new Map<string, {
@@ -59,8 +61,10 @@ export function validateRound(r: RoundResult): string[] {
             activeDefuseStart=undefined;
         }
         if(e.kind==='defuse'&&activeDefuseStart){check(e.causes.includes(activeDefuseStart.id)&&e.actor===activeDefuseStart.actor,'拆包完成与开始事件不一致');activeDefuseStart=undefined;}
-        if (['flash', 'smoke', 'fire', 'he'].includes(e.kind) && e.actor) {
-            const stock = equipment.get(e.actor)?.utility;
+        if (['flash', 'smoke', 'fire', 'he'].includes(e.kind)) {
+            check(!!e.actor && !!e.zone && (e.detail.origin===undefined ||
+                e.detail.origin===zones.get(e.actor!) && map.zones.some(z=>z.id===e.detail.origin)), '投掷位置错误');
+            const stock = equipment.get(e.actor!)?.utility;
             const index = stock?.indexOf(e.kind) ?? -1;
             check(index >= 0, '使用了不存在的投掷物');
             if (index >= 0)
@@ -74,12 +78,17 @@ export function validateRound(r: RoundResult): string[] {
             zones.set(e.actor, e.zone);
             moving.delete(e.actor);
         }
+        if(e.kind==='smoke'&&e.zone){smoke.set(e.zone,e.at+18);gaps.delete(e.zone);}
+        if(e.kind==='he'&&e.zone&&e.detail.gapUntil){
+            check(Number(e.detail.gapUntil)===Math.min(e.at+2,smoke.get(e.zone)??0)&&Number(e.detail.gapUntil)>e.at,'炸烟时间无效');
+            gaps.set(e.zone,Number(e.detail.gapUntil));
+        }
         if (e.kind === 'duel') {
             check(equipment.get(e.actor!)?.weapon === e.weapon, '使用未持有的枪械');
             check(!moving.has(e.actor!) && !moving.has(e.target!), '移动途中非法交锋');
             const from = zones.get(e.actor!), to = zones.get(e.target!);
             if (from && to)
-                check(sightRange(map, from, to) !== null, '隔断区域非法交锋');
+                check(r.topology?clearSight(map,from,to,smoke,e.at,gaps):sightRange(map, from, to) !== null, '隔断区域非法交锋');
         }
         if (e.kind === 'damage') {
             check(!killed.has(e.target!), '重复伤害死者');
@@ -108,6 +117,9 @@ export function validateRound(r: RoundResult): string[] {
             if (edge)
                 check(Number(e.detail.travelSeconds) >= edge.seconds, '移动时间过短');
             check(zones.get(e.actor!) === e.zone && !moving.has(e.actor!), '移动起点或行程冲突');
+            if(r.topology) for(const [id,trip] of moving){
+                check(teams.get(id)===teams.get(e.actor!) || zones.get(id)!==e.detail.to || trip.to!==e.zone,'敌对选手在同一路段对穿');
+            }
             moving.set(e.actor!, { to: String(e.detail.to), arrives: e.at + Number(e.detail.travelSeconds), cause: e.id });
         }
         if (e.kind === 'pickup' && e.weapon) {

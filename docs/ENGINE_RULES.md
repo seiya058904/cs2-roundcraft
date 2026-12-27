@@ -1,4 +1,4 @@
-> 2026-10-26 CS2 全面升级：当前实现、验证数字和剩余缺口以 [UPGRADE_REPORT.md](UPGRADE_REPORT.md) 为准；以下保留前期设计与验收记录。
+> 新比赛使用 causal-plans-v7 和 atlas-1。当前规则、测试和局限见[七图与比赛模拟报告](ATLAS_REPORT.md)和[逐图连接表](MAP_TOPOLOGY.md)。下文保留早期规则记录。
 
 # 比赛引擎规则
 

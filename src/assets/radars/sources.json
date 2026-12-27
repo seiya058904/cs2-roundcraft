@@ -1,0 +1,97 @@
+{
+  "creator": "setpos.gg",
+  "license": "CC BY 4.0",
+  "repository": "https://github.com/setposgg/cs2-minimaps",
+  "commit": "e7db55e2870a70f679efeae4683c5c79511638d0",
+  "files": [
+    {
+      "id": "dust2",
+      "source": "maps/dust2/dust2-1024.png",
+      "calibration": {
+        "posX": -2476,
+        "posY": 3239,
+        "scale": 4.4,
+        "radarSize": 1024
+      },
+      "blob": "036d51375c5ade4635c21efa0049d03d4454a905"
+    },
+    {
+      "id": "mirage",
+      "source": "maps/mirage/mirage-1024.png",
+      "calibration": {
+        "posX": -3230,
+        "posY": 1713,
+        "scale": 5,
+        "radarSize": 1024
+      },
+      "blob": "62993fb7a70a3fabda853a9ade7da28b88da3c9c"
+    },
+    {
+      "id": "inferno",
+      "source": "maps/inferno/inferno-1024.png",
+      "calibration": {
+        "posX": -2087,
+        "posY": 3870,
+        "scale": 4.9,
+        "radarSize": 1024
+      },
+      "blob": "110169fbb237a2e514ae9327e3b675aefca5d917"
+    },
+    {
+      "id": "nuke",
+      "source": "maps/nuke/nuke-1024.png",
+      "calibration": {
+        "posX": -3453,
+        "posY": 2887,
+        "scale": 7,
+        "radarSize": 1024
+      },
+      "blob": "855007158820534d1922d3983dddecb2b88e9e36"
+    },
+    {
+      "id": "nuke-lower",
+      "source": "maps/nuke/nuke-lower-1024.png",
+      "calibration": {
+        "posX": -3453,
+        "posY": 2887,
+        "scale": 7,
+        "radarSize": 1024
+      },
+      "belowZ": -495,
+      "blob": "d0495efb43909c2c8db6edf2995f241399f1b74f"
+    },
+    {
+      "id": "ancient",
+      "source": "maps/ancient/ancient-1024.png",
+      "calibration": {
+        "posX": -2953,
+        "posY": 2164,
+        "scale": 5,
+        "radarSize": 1024
+      },
+      "blob": "d3210e391fe8b92b6cad952230fb2521275b28a8"
+    },
+    {
+      "id": "anubis",
+      "source": "maps/anubis/anubis-1024.png",
+      "calibration": {
+        "posX": -2796,
+        "posY": 3328,
+        "scale": 5.22,
+        "radarSize": 1024
+      },
+      "blob": "220794c9ac943d6604e89e555f791e07e5ba5fa0"
+    },
+    {
+      "id": "cache",
+      "source": "maps/cache/cache-1024.png",
+      "calibration": {
+        "posX": -2000,
+        "posY": 3250,
+        "scale": 5.5,
+        "radarSize": 1024
+      },
+      "blob": "ddb9d0e279a9f1643196a3b5ac74a2da4384512d"
+    }
+  ]
+}

@@ -4,11 +4,12 @@ import {BattlePlanReview} from './BattlePlanEditor';
 import {MatchCommand,decisionForMode,loadCommandMode,type CommandMode} from './MatchCommand';
 import {TeamRoster,ROSTER_MODE_LABELS,type PlayerExtras,type RosterMode} from './MatchRoster';
 import {EVENT_LABELS,equipmentLabel} from './labels';
+import {TacticalMap} from './match/TacticalMap';
 import {MapGuide} from './MapGuide';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type RefObject} from 'react';
 import {useEventMotion,useIndicator,useMotionEnabled} from './motion';
 import type {Series,Decision,TeamIndex,RoundResult,TimeoutEffect,Side,CommentarySegment} from './domain/types';
-import {MAPS,getMap} from './domain/maps';
+import {MAPS,getMap,mapForRound,mapForEngine} from './domain/maps';
 import {availableMaps,vetoStep,sidesForRound,sideChooser} from './domain/series';
 import {TACTICS,defaultDecision} from './domain/tactics';
 import {PLANNED_ENGINES} from './domain/battlePlan';
@@ -41,7 +42,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
  const [room,setRoom]=useState<{kind:'review';limit:number;startId?:string}|{kind:'plan'}>();
  const round=selected<0?allRounds.at(-1):allRounds[selected];
  const boundary=useRef({side,map:current?.map}),roundCount=useRef(allRounds.length);
- useEffect(()=>{if(boundary.current.side===side&&boundary.current.map===current?.map)return;boundary.current={side,map:current?.map};setDecision(d=>({...d,tactic:defaultDecision(side).tactic,positions:undefined,stances:undefined,phases:undefined}));},[side,current?.map]);
+ useEffect(()=>{if(boundary.current.side===side&&boundary.current.map===current?.map)return;boundary.current={side,map:current?.map};setDecision(d=>({...d,tactic:defaultDecision(side).tactic,positions:undefined,via:undefined,stances:undefined,phases:undefined}));},[side,current?.map]);
  useEffect(()=>{if(roundCount.current!==allRounds.length){roundCount.current=allRounds.length;setSelected(-1);}},[allRounds.length]);
  const roundKey=round?`${round.map}:${round.number}`:'',previousRound=useRef(roundKey);
  useLayoutEffect(()=>{if(previousRound.current!==roundKey||(!busy&&skipBatch.current)){previousRound.current=roundKey;setRevealed(speed===0||skipBatch.current?999:1);setPaused(false);setFollow(true);}if(!busy)skipBatch.current=false;},[roundKey,busy,speed]);
@@ -68,7 +69,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
  const snapshot=useMemo(()=>round?snapshotAt(round,head):null,[round,head]);
  const hudStats=useMemo(()=>visibleMapStats(allRounds,round,snapshot?.events??[]),[allRounds,round,snapshot]);
  const eventIndex=useMemo(()=>new Map(round?.events.map(e=>[e.id,e])??[]),[round]);
- const roster=snapshot?.fighters??current?.fighters??[];const rosterMap=round?getMap(round.map):current?getMap(current.map):null;
+ const roster=snapshot?.fighters??current?.fighters??[];const rosterMap=round?mapForRound(round):current?mapForEngine(current.map,match.engineVersion):null;
  const livePending=snapshot&&!snapshot.complete;
  const complete=Boolean(snapshot?.complete);
  const concealCommand=Boolean(round&&(!complete||round!==allRounds.at(-1)));
@@ -78,7 +79,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
  const displaySeries=round?[0,1].map(team=>match.mapStates.slice(0,replayMapIndex+Number(Boolean(snapshot?.complete&&round===match.mapStates[replayMapIndex]?.rounds.at(-1)))).filter(m=>m.winner===team).length):match.score;
  const orderedScore=(score:readonly number[]|undefined,separator=' : ')=>score?[score[own],score[1-own]].join(separator):'待开始';
  const mapScore=(index:number)=>round?(index>replayMapIndex?'待开始':index===replayMapIndex?orderedScore(snapshot!.score):orderedScore(match.mapStates[index]?.score)):orderedScore(match.mapStates[index]?.score);
- const map=current?getMap(current.map):null;const step=vetoStep(match);
+ const map=current?mapForEngine(current.map,match.engineVersion):null;const step=vetoStep(match);
  const update=(value:Partial<Decision>)=>setDecision(d=>({...d,...value}));
  const shownMapRounds=match.mapStates.find(m=>m.map===(round?.map??current?.map))?.rounds??[];
  // Analysis only reads rounds the viewer has seen settle; an unrevealed live round never leaks.
@@ -99,7 +100,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
   if(!round||!snapshot)return undefined;
   const events=snapshot.events,plant=events.find(e=>e.kind==='plant');
   const lastDefuse=events.filter(e=>e.kind==='defuseStart'||e.kind==='defuseStop').at(-1);
-  const bomb=plant?{zone:getMap(round.map).zones.find(z=>z.id===plant.zone)?.name??'包点',state:events.some(e=>e.kind==='defuse')?'defused' as const:events.some(e=>e.kind==='explode')?'exploded' as const:lastDefuse?.kind==='defuseStart'?'defusing' as const:'planted' as const,left:Math.max(0,Number(plant.detail.explodeAt)-snapshot.at)}:undefined;
+  const bomb=plant?{zone:mapForRound(round).zones.find(z=>z.id===plant.zone)?.name??'包点',state:events.some(e=>e.kind==='defuse')?'defused' as const:events.some(e=>e.kind==='explode')?'exploded' as const:lastDefuse?.kind==='defuseStart'?'defusing' as const:'planted' as const,left:Math.max(0,Number(plant.detail.explodeAt)-snapshot.at)}:undefined;
   return {alive:snapshot.alive as [number,number],at:snapshot.at,bomb,complete:snapshot.complete};
  },[round,snapshot]);
  const status=match.status==='finished'&&!livePending&&selected<0?'系列赛结束':round?`回放第 ${round.number} 回合${round.number>24?' / 加时':''}`:current?'等待首回合':'赛前准备';
@@ -112,7 +113,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
   if(!mapEnd&&!half)return undefined;
   const rounds=settledMapRounds,best=aggregateStats([...rounds]).filter(p=>p.rounds).sort((a,b)=>b.rating-a.rating)[0];
   const run=deskSummary(rounds,own).longestRun;
-  return {title:mapEnd?`${getMap(round.map).name} 收图`:'上半场结束',score:orderedScore(round.score,' : '),best,run};
+  return {title:mapEnd?`${mapForRound(round).name} 收图`:'上半场结束',score:orderedScore(round.score,' : '),best,run};
  },[round,complete,settledMapRounds,own]);
  // Commentary split: the newest visible line is pinned as the caption, earlier lines scroll above it.
  const visible=round?round.commentary.slice(0,revealed).map((segment,i)=>({segment,i})).filter(({segment})=>!(detail==='brief'&&segment.briefText==='')):[];
@@ -160,6 +161,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
   <div className="map-grid">{MAPS.map(m=>{const record=match.veto.find(v=>v.map===m.id),open=availableMaps(match).some(a=>a.id===m.id);const a=match.teams[own].dynamics.mapPreparation[m.id],b=match.teams[1-own].dynamics.mapPreparation[m.id];
    return <button key={m.id} className={`map-card ${record?(record.kind==='ban'?'banned':'picked'):''} ${open?'':'closed'} ${step?.kind==='ban'?'intent-ban':'intent-pick'}`} disabled={!open||(careerMatch&&step!.team!==own)} onClick={()=>onVeto(m.id)}>
     <strong>{m.name}</strong>
+    <div aria-hidden="true"><TacticalMap map={mapForEngine(m.id,match.engineVersion)} pieces={[]} routes={[]} preview/></div>
     <span className="prep-compare" aria-label={`准备度 ${match.teams[own].name} ${a} / ${match.teams[1-own].name} ${b}`}><i style={{width:`${a}%`}}/><i style={{width:`${b}%`}}/></span>
     <span>{a} / {b}</span>
     <small>{record?`${match.teams[record.team].name} ${record.kind==='ban'?'已禁用':'已选择'}`:open?(step!.kind==='ban'?'禁用这张地图':'选择这张地图'):'剩余地图'}</small>
@@ -182,10 +184,10 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
     <div className="tabs" ref={tabs}><span className="indicator" aria-hidden="true"/>{VIEWS.map(([id,name])=><button aria-pressed={view===id} className={view===id?'selected':''} key={id} title={id==='review'||id==='ledger'?'查看本回合完整结果（含未播出的事件）':undefined} onClick={()=>{setView(id);if(id==='review'||id==='ledger')setRevealed(999);}}>{name}</button>)}<select className="speed-select" aria-label="播报速度" value={speed} onChange={e=>{const value=Number(e.target.value);setSpeed(value);if(value===0)setRevealed(999);}}><option value={1000}>正常播报</option><option value={2500}>慢速阅读</option><option value={0}>直接显示</option><option value={-1}>手动逐段</option></select></div>
     {view==='live'&&<div className="broadcast-controls"><div className="button-row segmented"><button aria-pressed={detail==='full'} onClick={()=>setDetail('full')}>详解</button><button aria-pressed={detail==='brief'} onClick={()=>setDetail('brief')}>精简</button></div><button className="ghost" disabled={!round||revealed>=round.commentary.length||speed<=0} onClick={()=>setPaused(p=>!p)}>{paused?'继续播报':'暂停播报'}</button>{allRounds.length>0&&<label className="round-picker">回放<select aria-label="回放回合" value={selected} onChange={e=>setSelected(Number(e.target.value))}><option value={-1}>最新回合</option>{allRounds.map((r,i)=><option key={i} value={i}>{getMap(r.map).name} · R{r.number}{(selected>=0&&i>selected)||(r===round&&!snapshot?.complete)?'':` · ${orderedScore(r.score,':')}`}</option>)}</select></label>}{round&&<label className="progress-label">进度<input aria-label="解说事件进度" type="range" min={1} max={round.commentary.length} value={Math.min(revealed,round.commentary.length)} style={{'--progress':`${(Math.min(revealed,round.commentary.length)-1)/Math.max(1,round.commentary.length-1)*100}%`} as CSSProperties} onChange={e=>{setPaused(true);setRevealed(Number(e.target.value));}}/></label>}</div>}
     {(!round||view==='live')&&rosterMap&&<LiveMap map={rosterMap} match={match} fighters={roster} events={snapshot?.events} carrier={round?.initial.find(f=>f.hasBomb)?.id}
-      nick={nick} own={own} draft={mode==='manual'?decision:undefined} moving={played} onOpen={round?()=>showReview():()=>showPlan?.()}/>}
+      nick={nick} own={own} draft={decisionForMode(mode,decision,side,planned)} moving={played} onOpen={round?()=>showReview():()=>showPlan?.()}/>}
     {!round?<div className="empty-state"><h3>第一回合，由你指挥。</h3><p>选好指挥档位，执行下一回合。也可以在图上为队员指定开局站位。</p><p className="muted">双方每人 $800 · 敌方计划尚未暴露</p></div>:view==='live'?<>
      <div className="commentary commentary-feed" ref={feed} tabIndex={0} aria-label="现场解说" onScroll={e=>{const el=e.currentTarget,up=el.scrollTop<lastTop.current-1;if(session.current)session.current.scrollTop=el.scrollTop;lastTop.current=el.scrollTop;const atBottom=el.scrollHeight-el.clientHeight-el.scrollTop<45;if(atBottom)setFollow(true);else if(up)setFollow(false);}}>
-      <p className="round-label">{getMap(round.map).name} / 第 {round.number} 回合</p>
+      <p className="round-label">{mapForRound(round).name} / 第 {round.number} 回合</p>
       <p className="live-state" data-testid="live-state">{snapshot!.at} 秒 · 存活 {orderedScore(snapshot!.alive)} · 比分 {orderedScore(snapshot!.score)}{snapshot!.complete?' · 回合结束':' · 播报进行中'}</p>
       {history.map(line=>renderSegment(line))}
      </div>
@@ -206,4 +208,4 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
  </div>;
 }
 const setTimeoutFn=globalThis.setTimeout;
-function Ledger({round,nick}:{round:RoundResult;nick:(id?:string)=>string}){const map=getMap(round.map);return <div className="table-scroll ledger"><table><thead><tr><th>秒</th><th>事件</th><th>选手 / 对象</th><th>区域</th><th>明细</th></tr></thead><tbody>{round.events.map(e=><tr key={e.id}><td>{e.at}</td><td>{EVENT_LABELS[e.kind]}</td><td>{nick(e.actor)} {e.target?`→ ${nick(e.target)}`:''}</td><td>{map.zones.find(z=>z.id===e.zone)?.name??'—'}</td><td>{e.weapon?equipmentLabel(e.weapon):''} {e.damage?`${e.damage} 生命值 (${e.hpBefore} → ${e.hpAfter})`:''}<details><summary>原始技术记录 · {e.id}</summary><pre>{JSON.stringify(e.detail,null,2)}</pre></details></td></tr>)}</tbody></table></div>;}
+function Ledger({round,nick}:{round:RoundResult;nick:(id?:string)=>string}){const map=mapForRound(round);return <div className="table-scroll ledger"><table><thead><tr><th>秒</th><th>事件</th><th>选手 / 对象</th><th>区域</th><th>明细</th></tr></thead><tbody>{round.events.map(e=><tr key={e.id}><td>{e.at}</td><td>{EVENT_LABELS[e.kind]}</td><td>{nick(e.actor)} {e.target?`→ ${nick(e.target)}`:''}</td><td>{map.zones.find(z=>z.id===e.zone)?.name??'—'}</td><td>{e.weapon?equipmentLabel(e.weapon):''} {e.damage?`${e.damage} 生命值 (${e.hpBefore} → ${e.hpAfter})`:''}<details><summary>原始技术记录 · {e.id}</summary><pre>{JSON.stringify(e.detail,null,2)}</pre></details></td></tr>)}</tbody></table></div>;}

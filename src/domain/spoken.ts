@@ -122,6 +122,7 @@ export function speakCommentary(segments: CommentarySegment[], round: RoundResul
     const seed = hash(`${base}|${index}`);
     let rest = segment.text.slice(prefix.length);
     rest = rewriteFacts(rest, seed);
+    if(round.topology) rest=rest.replace(/比分来到(\d+:\d+)/g,'现在是$1');
     // Interjections only on generated lines that open flat, at most once per round.
     if (!quote && !interjected && segment.emphasis === 'hype' && !INTERJECTION.test(rest.trim())) {
       const big = roundHighlights(round).some(h => h.kind === 'ace' || h.kind === '4k');

@@ -2,7 +2,7 @@ import quotes from '../data/quotes.json';
 import type { CommentaryBeat } from './commentaryBeats';
 import type { RoundResult } from './types';
 import { WEAPONS } from './economy';
-import { getMap, getZone } from './maps';
+import { mapForRound, getZone } from './maps';
 import { mapWinner } from './series';
 export const realQuoteCatalog = new Map(quotes.map(q => [q.id, q]));
 /** Original wording is immutable. Each enabled line has a scene gate, not a keyword match. */
@@ -36,7 +36,7 @@ function firstBatchCandidates(beat: CommentaryBeat, round: RoundResult): string[
                 ids.push('RQ-4-32');
             if (kills.every(e => WEAPONS[e.weapon ?? '']?.category === 'rifle'))
                 ids.push('RQ-10-14');
-            if (kills.every(e => getZone(getMap(round.map), e.zone!).site === 'mid'))
+            if (kills.every(e => getZone(mapForRound(round), e.zone!).site === 'mid'))
                 ids.push('RQ-4-13');
             if (kills.length === 4)
                 ids.push('RQ-4-33');
@@ -78,7 +78,7 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
     const kills = refs.filter(e => e.kind === 'kill');
     const kill = kills.at(-1);
     const weaponAt = (id: string | undefined) => past.filter(e => e.kind === 'pickup' && e.actor === id && e.weapon).at(-1)?.weapon ?? round.initial.find(f => f.id === id)?.equipment.weapon;
-    const site = (zone: string | undefined) => zone ? getZone(getMap(round.map), zone).site : undefined;
+    const site = (zone: string | undefined) => zone ? getZone(mapForRound(round), zone).site : undefined;
     const loadouts = (team: number) => round.initial.filter(f => f.team === team).map(f => f.equipment);
     const duelFor = (event: typeof kill) => {
         const damage = event && past.find(e => event.causes.includes(e.id) && e.kind === 'damage');
@@ -96,7 +96,7 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
     };
     // This inventory-sensitive legacy line is rechecked against the ordered prefix below.
     // A failed 2v1 or an equipment upset alone does not prove poor coordination or split duels.
-    const ids = firstBatchCandidates(beat, round).filter(id=>!['RQ-3-10','RQ-9-35','RQ-4-33'].includes(id) && (id!=='RQ-4-13'||getZone(getMap(round.map),getMap(round.map).mid).name==='中路'));
+    const ids = firstBatchCandidates(beat, round).filter(id=>!['RQ-3-10','RQ-9-35','RQ-4-33'].includes(id) && (id!=='RQ-4-13'||getZone(mapForRound(round),mapForRound(round).mid).name==='中路'));
     const add = (...extra: string[]) => ids.push(...extra);
     switch (beat.category) {
         case 'awp-repeat-miss': {
@@ -139,10 +139,10 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
             break;
         case 'plan':
             if (round.decisions[t].tactic === 'fakeB') add('RQ-9-34');
-            if (round.decisions[t].tactic === 'midControl' && getZone(getMap(round.map),getMap(round.map).mid).name==='中路') add('RB-10-16');
+            if (round.decisions[t].tactic === 'midControl' && getZone(mapForRound(round),mapForRound(round).mid).name==='中路') add('RB-10-16');
             if (round.decisions[t].tactic === 'default' && loadouts(t).every(e => WEAPONS[e.weapon].category === 'rifle')) add('RB-9-16');
             if (round.decisions[t].tactic==='default') add('RD-9-8');
-            if(round.decisions[t].tactic==='midControl'&&getZone(getMap(round.map),getMap(round.map).mid).name==='中路')add('RD-9-6','RD-9-18');
+            if(round.decisions[t].tactic==='midControl'&&getZone(mapForRound(round),mapForRound(round).mid).name==='中路')add('RD-9-6','RD-9-18');
             if(round.decisions[t].tactic==='splitB'&&round.plans[t].execution==='regroup')add('RF-9-2');
             break;
         case 'timeout': {
@@ -204,7 +204,7 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
             if (beat.facts.actorName === 'apEX') add('RF-2-15');
             if (beat.facts.actorName === 'm0NESY') add('RF-2-9');
             if(kill&&past.some(e=>e.kind==='blind'&&e.target===kill.target&&e.actor!==kill.actor&&Number(e.detail.until)>=kill.at&&round.initial.find(f=>f.id===e.actor)?.team===kill.team)){
-                const map=getMap(round.map);
+                const map=mapForRound(round);
                 if(kill.zone===map.siteA||kill.zone===map.siteB)add('RB-2-8');
                 if(beat.facts.actorName==='ropz')add('RF-2-14');
             }
@@ -239,7 +239,7 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
             add('RD-3-1', 'RF-3-7', 'RF-3-14', 'RW-3-6');
             if(refs.some(e=>e.kind==='roundEnd')&&round.score[round.winner]>=10&&kills.filter(e=>e.actor===beat.facts.clutchId).length>=2)add('RQ-4-10');
             if (round.reason === 'elimination' && kills.filter(e => e.actor === kills.at(-1)?.actor && !['HE','fire'].includes(e.weapon!)).length >= 2) add('RF-3-8');
-            if (round.reason === 'elimination' && kills.length && kills.every(e => e.zone === getMap(round.map).siteB)) add('RB-3-42');
+            if (round.reason === 'elimination' && kills.length && kills.every(e => e.zone === mapForRound(round).siteB)) add('RB-3-42');
             break;
         case 'clutch-loss':
             if(refs.some(e=>e.kind==='roundEnd')&&beat.at===round.events.at(-1)?.at&&round.initial.find(f=>f.id===beat.facts.clutchId)?.team!==round.winner){
@@ -294,8 +294,8 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
             }
             break;
         case 'even': {
-            const mid = getMap(round.map).mid;
-            if (getZone(getMap(round.map),mid).name==='中路' && kill?.alive?.[0] === 3 && kill.alive[1] === 3 && kill.team === t && kill.zone === mid && alive.some(f=>f.team===t&&locationAt(f.id)===mid) && !alive.some(f=>f.team===ct&&locationAt(f.id)===mid)) add('RD-2-17');
+            const mid = mapForRound(round).mid;
+            if (getZone(mapForRound(round),mid).name==='中路' && kill?.alive?.[0] === 3 && kill.alive[1] === 3 && kill.team === t && kill.zone === mid && alive.some(f=>f.team===t&&locationAt(f.id)===mid) && !alive.some(f=>f.team===ct&&locationAt(f.id)===mid)) add('RD-2-17');
             break;
         }
         case 'rotation':
@@ -305,13 +305,13 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
             if (round.number === 12 && refs.some(e => e.kind === 'roundEnd')) add('RD-11-8');
             break;
         case 'smoke-kill':
-            if (round.map === 'nuke' && kill?.weapon === 'AK-47' && kill.zone === getMap(round.map).mid && Number(duelFor(kill)?.detail.smoke) < 1) add('RF-6-7');
+            if (round.map === 'nuke' && kill?.weapon === 'AK-47' && kill.zone === mapForRound(round).mid && Number(duelFor(kill)?.detail.smoke) < 1) add('RF-6-7');
             break;
         case 'awp-duel':
             if (kill?.weapon === 'AWP' && weaponAt(kill.target) === 'AWP') add('RB-12-5', 'RB-12-36');
             break;
         case 'awp-followup':
-            if(kills.length===2&&kill?.weapon==='AWP'&&kill.zone===getMap(round.map).ctSpawn&&kills[0].weapon==='AWP'&&kills[0].actor===kill.actor)add('RF-12-6');
+            if(kills.length===2&&kill?.weapon==='AWP'&&kill.zone===mapForRound(round).ctSpawn&&kills[0].weapon==='AWP'&&kills[0].actor===kill.actor)add('RF-12-6');
             break;
         case 'multikill': {
             if (kills.length < 3) break;
@@ -323,20 +323,20 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
                 if (kills.length === 3) add('RB-4-15', 'RB-4-16');
             }
             if (typeof beat.facts.actorName === 'string' && beat.facts.actorName.toLowerCase() === 'makazze' && kills.length === 3) add('RB-4-24');
-            if (kills.every(e => e.weapon === 'Deagle' && e.zone===getMap(round.map).siteA && e.team === t) && kill?.actor && locationAt(kill.actor)===getMap(round.map).siteA && past.some(e=>e.kind==='position'&&e.actor===kill.actor&&e.zone===getMap(round.map).siteA&&e.detail.from&&past.indexOf(e)<past.indexOf(kills[0]))) add('RQ-5-9');
+            if (kills.every(e => e.weapon === 'Deagle' && e.zone===mapForRound(round).siteA && e.team === t) && kill?.actor && locationAt(kill.actor)===mapForRound(round).siteA && past.some(e=>e.kind==='position'&&e.actor===kill.actor&&e.zone===mapForRound(round).siteA&&e.detail.from&&past.indexOf(e)<past.indexOf(kills[0]))) add('RQ-5-9');
             const actor = round.initial.find(f => f.id === kill?.actor);
             if (kills.length === 3 && actor?.hp === 100 && !past.some(e => e.kind === 'damage' && e.target === actor.id && Number(e.damage) > 0)) {
                 add('RB-4-13');
                 if (round.number === 25 && beat.facts.actorName === 'ZywOo') add('RQ-4-36');
             }
             if (kills.length === 5) add('RB-4-23');
-            if (kills.length >= 3 && kills.every(e => e.team===t&&e.zone === getMap(round.map).siteA) && kill!.at - kills[0].at <= 3 && !alive.some(f=>f.team===ct&&locationAt(f.id)===getMap(round.map).siteA)) add('RQ-4-15');
-            if (kills.length === 3 && kills.every(e => e.zone === getMap(round.map).siteA || e.zone === getMap(round.map).siteB) && new Set(kills.map(e => e.zone)).size === 1) add('RD-4-3');
-            if (kills.length === 3 && kills.every(e => e.weapon === 'AK-47' && e.team === t && e.zone === kill!.zone && (e.zone===getMap(round.map).siteA||e.zone===getMap(round.map).siteB)) && alive.filter(f=>f.team===t).length>=2 && alive.filter(f=>f.team===t).every(f=>locationAt(f.id)===kill!.zone)) add('RW-4-4');
+            if (kills.length >= 3 && kills.every(e => e.team===t&&e.zone === mapForRound(round).siteA) && kill!.at - kills[0].at <= 3 && !alive.some(f=>f.team===ct&&locationAt(f.id)===mapForRound(round).siteA)) add('RQ-4-15');
+            if (kills.length === 3 && kills.every(e => e.zone === mapForRound(round).siteA || e.zone === mapForRound(round).siteB) && new Set(kills.map(e => e.zone)).size === 1) add('RD-4-3');
+            if (kills.length === 3 && kills.every(e => e.weapon === 'AK-47' && e.team === t && e.zone === kill!.zone && (e.zone===mapForRound(round).siteA||e.zone===mapForRound(round).siteB)) && alive.filter(f=>f.team===t).length>=2 && alive.filter(f=>f.team===t).every(f=>locationAt(f.id)===kill!.zone)) add('RW-4-4');
             if (kills.length === 3 && kill!.at - kills[0].at <= 3) add('RD-4-1');
-            if (kills.length === 3 && actor?.team === t && actor.hp === 100 && kills.every(e=>e.zone===getMap(round.map).siteA||e.zone===getMap(round.map).siteB) && locationAt(actor.id)===kill!.zone && !past.some(e=>e.kind==='damage'&&e.target===actor.id&&Number(e.damage)>0)) add('RD-4-2');
+            if (kills.length === 3 && actor?.team === t && actor.hp === 100 && kills.every(e=>e.zone===mapForRound(round).siteA||e.zone===mapForRound(round).siteB) && locationAt(actor.id)===kill!.zone && !past.some(e=>e.kind==='damage'&&e.target===actor.id&&Number(e.damage)>0)) add('RD-4-2');
             if (kills.length === 4 && beat.facts.actorName === 'KSCERATO') add('RF-4-1');
-            if (getZone(getMap(round.map),getMap(round.map).mid).name==='中路' && kills.every(e=>e.zone === getMap(round.map).mid) && kill!.at <= 25) add('RF-4-4');
+            if (getZone(mapForRound(round),mapForRound(round).mid).name==='中路' && kills.every(e=>e.zone === mapForRound(round).mid) && kill!.at <= 25) add('RF-4-4');
             if (beat.facts.actorTeamName === 'FURIA' && kill!.at <= 20) add('RF-1-4');
             if (kills.length === 4 && (round.number === 1 || round.number === 13) && kill!.at-kills[0].at<=8) add('RW-1-2');
             break;
@@ -357,7 +357,7 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
             break;
         case 'pickup':
             if (refs.some(e => e.kind === 'pickup' && WEAPONS[e.weapon ?? '']?.category !== 'pistol')) add('RQ-5-14');
-            if (beat.facts.actorName === 'flameZ'&&refs.some(e=>e.kind==='pickup'&&e.weapon==='AWP'&&(e.zone===getMap(round.map).siteA||e.zone===getMap(round.map).siteB)&&alive.some(f=>f.id===e.actor)&&!alive.some(f=>f.team!==e.team&&locationAt(f.id)===e.zone)))add('RF-12-5');
+            if (beat.facts.actorName === 'flameZ'&&refs.some(e=>e.kind==='pickup'&&e.weapon==='AWP'&&(e.zone===mapForRound(round).siteA||e.zone===mapForRound(round).siteB)&&alive.some(f=>f.id===e.actor)&&!alive.some(f=>f.team!==e.team&&locationAt(f.id)===e.zone)))add('RF-12-5');
             if(refs.some(e=>e.kind==='pickup'&&past.some(previous=>previous.kind==='trade'&&previous.actor===e.actor&&past.indexOf(previous)<past.indexOf(e)&&past.some(k=>k.kind==='kill'&&k.actor===e.actor&&Boolean(WEAPONS[k.weapon??''])&&!['HE','fire'].includes(k.weapon??'')&&previous.causes.includes(k.id)&&e.causes.includes(k.id)))))add('RF-2-10');
             break;
         case 'extinguish': {
@@ -406,7 +406,7 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
             if (round.score[1 - round.winner] === 12 && round.score[round.winner] < 12) add('RQ-7-33');
             if ((round.number === 1 || round.number === 13) && past.filter(e=>e.kind==='kill'&&e.team===round.winner).length >= 3 && new Set(past.filter(e=>e.kind==='kill'&&e.team===round.winner).map(e=>e.actor)).size >= 2) add('RD-1-2');
             if (round.plans[t].tactic === 'fakeA' || round.plans[t].tactic === 'fakeB') {
-                const map = getMap(round.map);
+                const map = mapForRound(round);
                 if (round.winner === t && round.reason === 'elimination' && [map.laneA,map.laneB].every(zone=>past.some(e=>e.kind==='position'&&e.team===t&&e.zone===zone))) add('RF-4-3');
             }
             break;
@@ -469,7 +469,7 @@ export function quoteCandidates(beat: CommentaryBeat, round: RoundResult): strin
     }
     // Iteration 9: each line below was individually reviewed against immutable source text.
     // The old gates above stay intact. No tag or keyword authorizes a quote.
-    const map=getMap(round.map),pistol=round.number===1||round.number===13;
+    const map=mapForRound(round),pistol=round.number===1||round.number===13;
     const nameOf=(id:string|undefined)=>String(beat.facts['name:'+id]??'').toLowerCase();
     const teamName=(index:number)=>String(beat.facts['teamName:'+index]??'');
     const throws=past.filter(e=>['smoke','flash','fire','he'].includes(e.kind));

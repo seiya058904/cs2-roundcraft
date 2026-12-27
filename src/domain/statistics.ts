@@ -1,3 +1,4 @@
+import {flashHelper} from './contact';
 import type { RoundResult, Series } from './types';
 export interface PlayerStats {
     id: string;
@@ -78,7 +79,7 @@ export function aggregateStats(rounds: RoundResult[]): PlayerStats[] {
                 if (total >= 40)
                     assisters.add(id);
             }
-            const flash = r.events.find(e => e.kind === 'blind' && e.target === k.target && e.actor !== k.actor && e.at <= k.at && Number(e.detail.until) >= k.at);
+            const flash = r.topology?flashHelper(r.events,k):r.events.find(e => e.kind === 'blind' && e.target === k.target && e.actor !== k.actor && e.at <= k.at && Number(e.detail.until) >= k.at);
             if (flash) {
                 stats.get(flash.actor!)!.flashAssists++;
                 assisters.add(flash.actor!);

@@ -13,7 +13,7 @@ function sample(firstSeed:number,count:number){
  const rows:Row[]=[],live:{p:number;y:number}[]=[];
  for(const map of MAPS)for(let i=0;i<count;i++)for(const mirror of [false,true]){
   const [a,b]=pairs[i%pairs.length],s=createSeries(newWorld(),mirror?b:a,mirror?a:b,1,firstSeed+i);
-  assert.equal(s.engineVersion,'causal-plans-v6','Use a new model version when changing the combat engine');
+  assert.equal(s.engineVersion,'causal-plans-v7','Use a new model version when changing the combat engine');
   autoVeto(s);s.maps=[map.id];s.mapStates=[newMapState(s,map.id,mirror?'CT':'T')];simulateSeries(s);
   for(const r of s.mapStates[0].rounds){
    const ct=r.sides[0]==='CT'?0:1,t=ct===0?1:0,y=Number(r.winner===ct);
@@ -40,7 +40,7 @@ for(let iteration=0;iteration<2500;iteration++){
 }
 const rounded=(n:number)=>Number(n.toFixed(6));
 const pistol=Object.fromEntries(MAPS.map(m=>{const rows=training.rows.filter(r=>r.pistol&&r.map===m.id);return [m.id,{p:rounded((rows.reduce((s,r)=>s+r.y,0)+1)/(rows.length+2)),samples:rows.length}];}));
-const model={version:'wp-v6-1',engineVersion:'causal-plans-v6',training:{firstSeed:100001,seeds:48,matches:48*14},prior:{intercept:rounded(intercept),perThousand:rounded(slope),mapOffsets:Object.fromEntries(MAPS.map(m=>[m.id,rounded(offsets[m.id])]))},pistol,liveSource:'legacy-v5 (unchanged; checked on held-out v6 rounds)'};
+const model={version:'wp-v7-1',engineVersion:'causal-plans-v7',training:{firstSeed:100001,seeds:48,matches:48*14},prior:{intercept:rounded(intercept),perThousand:rounded(slope),mapOffsets:Object.fromEntries(MAPS.map(m=>[m.id,rounded(offsets[m.id])]))},pistol,liveSource:'legacy-v5 (unchanged; checked on held-out v7 rounds)'};
 const predict=(r:Row)=>r.pistol?model.pistol[r.map].p:sigmoid(model.prior.intercept+model.prior.mapOffsets[r.map]+model.prior.perThousand*r.gap);
 function metrics(rows:Row[],pred:(r:Row)=>number){const n=rows.length;return {n,predicted:rows.reduce((s,r)=>s+pred(r),0)/n,actual:rows.reduce((s,r)=>s+r.y,0)/n,brier:rows.reduce((s,r)=>s+(pred(r)-r.y)**2,0)/n};}
 const group=(rows:Row[])=>({before:metrics(rows,r=>r.legacy),after:metrics(rows,predict)});
@@ -49,7 +49,7 @@ assert.ok(report.pistol.after.brier<report.pistol.before.brier*.7,'Pistol holdou
 assert.ok(report.ordinary.after.brier<report.ordinary.before.brier,'Ordinary-round holdout must improve');
 assert.ok(Math.abs(report.pistol.after.predicted-report.pistol.after.actual)<.08);
 assert.ok(Math.abs(report.ordinary.after.predicted-report.ordinary.after.actual)<.05);
-writeFileSync('src/data/win-probability-v6.json',JSON.stringify(model,null,2)+'\n');
+writeFileSync('src/data/win-probability-v7.json',JSON.stringify(model,null,2)+'\n');
 const output=process.argv.find(a=>a.startsWith('--report='))?.slice(9);
 if(output)writeFileSync(output,JSON.stringify(report,null,2)+'\n');
 console.log(JSON.stringify(report,null,2));
