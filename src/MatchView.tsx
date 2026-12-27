@@ -1,3 +1,5 @@
+import {LiveMap} from './match/LiveMap';
+import {MapPlan,MapReview} from './match/MapRoom';
 import {BattlePlanReview} from './BattlePlanEditor';
 import {MatchCommand,decisionForMode,loadCommandMode,type CommandMode} from './MatchCommand';
 import {TeamRoster,ROSTER_MODE_LABELS,type PlayerExtras,type RosterMode} from './MatchRoster';
@@ -36,12 +38,13 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
  const [paused,setPaused]=useState(Boolean(restored));const[detail,setDetail]=useState<'full'|'brief'>(()=>{try{return localStorage.getItem('ctm-commentary')==='brief'?'brief':'full';}catch{return 'full';}});const[follow,setFollow]=useState(restored?.follow??true);const feed=useRef<HTMLDivElement>(null);const caption=useRef<HTMLDivElement>(null);const skipBatch=useRef(false);
  const[decision,setDecision]=useState<Decision>(()=>restored?.map===current?.map&&restored?.side===side?restored.decision:defaultDecision(side));const[view,setView]=useState<View>(restored?.view??'live');const[selected,setSelected]=useState(restored&&restored.selected<allRounds.length?restored.selected:-1);const[revealed,setRevealed]=useState(restored?.revealed??(speed===0?999:1));
  const[mode,setMode]=useState<CommandMode>(loadCommandMode);const[autoplay,setAutoplay]=useState(false);
+ const [room,setRoom]=useState<{kind:'review';limit:number;startId?:string}|{kind:'plan'}>();
  const round=selected<0?allRounds.at(-1):allRounds[selected];
  const boundary=useRef({side,map:current?.map}),roundCount=useRef(allRounds.length);
  useEffect(()=>{if(boundary.current.side===side&&boundary.current.map===current?.map)return;boundary.current={side,map:current?.map};setDecision(d=>({...d,tactic:defaultDecision(side).tactic,positions:undefined,stances:undefined,phases:undefined}));},[side,current?.map]);
  useEffect(()=>{if(roundCount.current!==allRounds.length){roundCount.current=allRounds.length;setSelected(-1);}},[allRounds.length]);
  const roundKey=round?`${round.map}:${round.number}`:'',previousRound=useRef(roundKey);
- useEffect(()=>{if(previousRound.current!==roundKey||(!busy&&skipBatch.current)){previousRound.current=roundKey;setRevealed(speed===0||skipBatch.current?999:1);setPaused(false);setFollow(true);}if(!busy)skipBatch.current=false;},[roundKey,busy,speed]);
+ useLayoutEffect(()=>{if(previousRound.current!==roundKey||(!busy&&skipBatch.current)){previousRound.current=roundKey;setRevealed(speed===0||skipBatch.current?999:1);setPaused(false);setFollow(true);}if(!busy)skipBatch.current=false;},[roundKey,busy,speed]);
  useEffect(()=>{try{localStorage.setItem('ctm-speed',String(speed));}catch{/* preference only */}},[speed]);
  useEffect(()=>{try{localStorage.setItem('ctm-commentary',detail);}catch{/* preference only */}},[detail]);
  useEffect(()=>{try{localStorage.setItem('ctm-command-mode',mode);}catch{/* preference only */}},[mode]);
@@ -52,7 +55,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
  const lastTop=useRef(0);
  useEffect(()=>{const el=feed.current;if(follow&&el)el.scrollTo({top:el.scrollHeight,behavior:motion?'smooth':'instant'});},[revealed,follow,detail,view,motion]);
  useEventMotion(caption,`${round?.map}-${round?.number}-${revealed}-${detail}`);
- useEffect(()=>{if(view!=='live'||paused||speed<=0||!round||revealed>=round.commentary.length)return;const id=setTimeoutFn(()=>setRevealed(n=>n+1),Math.max(speed,Math.min(8000,(round.commentary[revealed-1]?.text.length??30)*45)));return()=>clearTimeout(id);},[revealed,speed,round,paused,view]);
+ useEffect(()=>{if(room||view!=='live'||paused||speed<=0||!round||revealed>=round.commentary.length)return;const id=setTimeoutFn(()=>setRevealed(n=>n+1),Math.max(speed,Math.min(8000,(round.commentary[revealed-1]?.text.length??30)*45)));return()=>clearTimeout(id);},[revealed,speed,round,paused,view,room]);
  const tabs=useIndicator<HTMLDivElement>('button[aria-pressed=true]',[view,Boolean(round)]);
  const nick=(id?:string)=>match.players.find(p=>p.id===id)?.nickname??id??'—';
  // The board plays each revealed line's events one by one (damage, kills, bomb) instead of landing them in one frame.
@@ -61,7 +64,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
  const natural=motion&&view==='live'&&seen.current.round===round&&seen.current.view===view&&revealed===seen.current.revealed+1;
  useEffect(()=>{seen.current={round,revealed,view};});
  const lineTime=round?Math.max(speed>0?speed:1600,Math.min(8000,(round.commentary[Math.max(0,revealed-1)]?.text.length??30)*45)):0;
- const {head,played,settled}=usePlayhead(round,target,Math.min(2600,lineTime*.7),natural);
+ const {head,played,settled}=usePlayhead(round,target,Math.min(2600,lineTime*.7),natural,Boolean(room));
  const snapshot=useMemo(()=>round?snapshotAt(round,head):null,[round,head]);
  const hudStats=useMemo(()=>visibleMapStats(allRounds,round,snapshot?.events??[]),[allRounds,round,snapshot]);
  const eventIndex=useMemo(()=>new Map(round?.events.map(e=>[e.id,e])??[]),[round]);
@@ -116,17 +119,19 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
  const captionLine=visible.at(-1),history=visible.slice(0,-1);
  const planned=PLANNED_ENGINES.includes(match.engineVersion??'');
  const needSide=Boolean(match.status==='playing'&&current&&current.rounds.length===0&&sideChooser(match,current.map)===own);
- const execute=()=>{if(match.status==='finished'){setRevealed(999);setSelected(-1);}else onRound(decisionForMode(mode,decision,side,planned));};
+ const showPlan=!busy&&!concealCommand&&match.status==='playing'?()=>setRoom({kind:'plan'}):undefined;
+ const showReview=(startId?:string)=>setRoom({kind:'review',limit:head,startId});
+ const execute=()=>{setView('live');if(match.status==='finished'){setRevealed(999);setSelected(-1);}else onRound(decisionForMode(mode,decision,side,planned));};
  // Autoplay: once the round's narration has fully played, start the next round with the chosen mode.
  const roundDone=!round||(revealed>=round.commentary.length&&settled);
  const autoplayBlock=!autoplay?undefined:needSide?'连播已暂停：本图由你选边，选好后执行首回合。':selected>=0?'连播已暂停：正在回看历史回合，选择「最新回合」继续。':paused?'连播已暂停：播报暂停中。':undefined;
  useEffect(()=>{if(match.status!=='playing'&&autoplay)setAutoplay(false);},[match.status,autoplay]);
  const executeRef=useRef(execute);executeRef.current=execute;
  useEffect(()=>{
-   if(view!=='live'||!autoplay||busy||match.status!=='playing'||autoplayBlock||!roundDone)return;
+   if(room||view!=='live'||!autoplay||busy||match.status!=='playing'||autoplayBlock||!roundDone)return;
   const id=setTimeoutFn(()=>executeRef.current(),speed===0?1600:Math.max(1800,speed*1.6));
   return()=>clearTimeout(id);
- },[autoplay,busy,match.status,autoplayBlock,roundDone,speed,round,view]);
+ },[autoplay,busy,match.status,autoplayBlock,roundDone,speed,round,view,room]);
  // Desktop stage: the arena fills the viewport below whatever sits above it, so watching never needs page scroll.
  const arena=useRef<HTMLElement>(null);
  useLayoutEffect(()=>{const el=arena.current;if(!el)return;
@@ -160,7 +165,12 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
     <small>{record?`${match.teams[record.team].name} ${record.kind==='ban'?'已禁用':'已选择'}`:open?(step!.kind==='ban'?'禁用这张地图':'选择这张地图'):'剩余地图'}</small>
    </button>;})}</div>
   <ol className="veto-history">{match.veto.map((v,i)=><li key={i} className={v.kind}>{match.teams[v.team].name} {v.kind==='ban'?'禁用':'选择'} {getMap(v.map).name}</li>)}</ol></Panel>:<>
- <MatchCommand match={match} side={side} own={own} map={map!} decision={decision} busy={busy} conceal={concealCommand} mode={mode} onMode={setMode} autoplay={autoplay} onAutoplay={setAutoplay} autoplayNote={autoplayBlock??(roundDone?'连播中：下一回合即将开始…':'连播中：本回合播完后自动开下一回合。')} update={update} onExecute={execute} onRound={(d,count)=>{if(match.status==='finished')execute();else onRound(d,count);}} onBatch={limit=>{if(match.status==='finished'){execute();return;}skipBatch.current=true;onBatch(limit);}} onTimeout={onTimeout}/>
+ {room?.kind==='plan'&&showPlan&&<MapPlan match={match} own={own} nick={nick} map={map!} side={side}
+   decision={decisionForMode(mode,decision,side,planned)??decision}
+   onClose={()=>setRoom(undefined)} onApply={next=>{setDecision(next);setMode('manual');setAutoplay(false);setView('live');setRoom(undefined);}}/>}
+ {room?.kind==='review'&&round&&<MapReview match={match} own={own} nick={nick} round={round} limit={room.limit}
+   startId={room.startId} onPlan={showPlan} onClose={()=>setRoom(undefined)}/>}
+ <MatchCommand onPlan={round?showPlan:undefined} match={match} side={side} own={own} map={map!} decision={decision} busy={busy} conceal={concealCommand} mode={mode} onMode={setMode} autoplay={autoplay} onAutoplay={setAutoplay} autoplayNote={autoplayBlock??(roundDone?'连播中：下一回合即将开始…':'连播中：本回合播完后自动开下一回合。')} update={update} onExecute={execute} onRound={(d,count)=>{if(match.status==='finished')execute();else onRound(d,count);}} onBatch={limit=>{if(match.status==='finished'){execute();return;}skipBatch.current=true;onBatch(limit);}} onTimeout={onTimeout}/>
  <section ref={arena} className={`observer-board arena ${round?'has-round':''} ${live?.bomb&&!live.complete&&(live.bomb.state==='planted'||live.bomb.state==='defusing')?`bomb-${live.bomb.state}`:''}`} aria-label="双方选手对比">
   {played&&banner&&<span key={banner.key} className={`arena-flash ${banner.side==='CT'?'side-ct':'side-t'}`} aria-hidden="true"/>}
   <div className="observer-caption"><h2>双方阵容</h2><span>{ROSTER_MODE_LABELS[rosterMode]}</span></div>
@@ -171,7 +181,9 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
    <Panel className="broadcast-panel" title="解说席">
     <div className="tabs" ref={tabs}><span className="indicator" aria-hidden="true"/>{VIEWS.map(([id,name])=><button aria-pressed={view===id} className={view===id?'selected':''} key={id} title={id==='review'||id==='ledger'?'查看本回合完整结果（含未播出的事件）':undefined} onClick={()=>{setView(id);if(id==='review'||id==='ledger')setRevealed(999);}}>{name}</button>)}<select className="speed-select" aria-label="播报速度" value={speed} onChange={e=>{const value=Number(e.target.value);setSpeed(value);if(value===0)setRevealed(999);}}><option value={1000}>正常播报</option><option value={2500}>慢速阅读</option><option value={0}>直接显示</option><option value={-1}>手动逐段</option></select></div>
     {view==='live'&&<div className="broadcast-controls"><div className="button-row segmented"><button aria-pressed={detail==='full'} onClick={()=>setDetail('full')}>详解</button><button aria-pressed={detail==='brief'} onClick={()=>setDetail('brief')}>精简</button></div><button className="ghost" disabled={!round||revealed>=round.commentary.length||speed<=0} onClick={()=>setPaused(p=>!p)}>{paused?'继续播报':'暂停播报'}</button>{allRounds.length>0&&<label className="round-picker">回放<select aria-label="回放回合" value={selected} onChange={e=>setSelected(Number(e.target.value))}><option value={-1}>最新回合</option>{allRounds.map((r,i)=><option key={i} value={i}>{getMap(r.map).name} · R{r.number}{(selected>=0&&i>selected)||(r===round&&!snapshot?.complete)?'':` · ${orderedScore(r.score,':')}`}</option>)}</select></label>}{round&&<label className="progress-label">进度<input aria-label="解说事件进度" type="range" min={1} max={round.commentary.length} value={Math.min(revealed,round.commentary.length)} style={{'--progress':`${(Math.min(revealed,round.commentary.length)-1)/Math.max(1,round.commentary.length-1)*100}%`} as CSSProperties} onChange={e=>{setPaused(true);setRevealed(Number(e.target.value));}}/></label>}</div>}
-    {!round?<div className="empty-state"><h3>第一回合，由你指挥。</h3><p>选一个指挥档位后执行，主解说与分析嘉宾会随真实事件逐段展开。想一直看下去，就打开「连播」。</p><p className="muted">敌方计划尚未暴露。首回合双方起始现金为每人 $800。</p></div>:view==='live'?<>
+    {(!round||view==='live')&&rosterMap&&<LiveMap map={rosterMap} match={match} fighters={roster} events={snapshot?.events} carrier={round?.initial.find(f=>f.hasBomb)?.id}
+      nick={nick} own={own} draft={mode==='manual'?decision:undefined} moving={played} onOpen={round?()=>showReview():()=>showPlan?.()}/>}
+    {!round?<div className="empty-state"><h3>第一回合，由你指挥。</h3><p>选好指挥档位，执行下一回合。也可以在图上为队员指定开局站位。</p><p className="muted">双方每人 $800 · 敌方计划尚未暴露</p></div>:view==='live'?<>
      <div className="commentary commentary-feed" ref={feed} tabIndex={0} aria-label="现场解说" onScroll={e=>{const el=e.currentTarget,up=el.scrollTop<lastTop.current-1;if(session.current)session.current.scrollTop=el.scrollTop;lastTop.current=el.scrollTop;const atBottom=el.scrollHeight-el.clientHeight-el.scrollTop<45;if(atBottom)setFollow(true);else if(up)setFollow(false);}}>
       <p className="round-label">{getMap(round.map).name} / 第 {round.number} 回合</p>
       <p className="live-state" data-testid="live-state">{snapshot!.at} 秒 · 存活 {orderedScore(snapshot!.alive)} · 比分 {orderedScore(snapshot!.score)}{snapshot!.complete?' · 回合结束':' · 播报进行中'}</p>
@@ -188,7 +200,7 @@ export function MatchView({session,match,own,busy,onVeto,onAutoVeto,onOpponentVe
   </div>
   <TeamRoster match={match} team={(1-own) as TeamIndex} mirrored fighters={roster} map={rosterMap} stats={hudStats} anchor={`${round?.map}-${round?.number}-${snapshot?.cutoff}`} extras={extras}/>
   {round&&snapshot&&<WinCard round={round} own={own} revealed={snapshot.events} complete={complete} names={[match.teams[0].name,match.teams[1].name]} context={match}/>}
-  {round&&snapshot&&<KillCard round={round} own={own} revealed={snapshot.events} complete={complete} nick={nick}/>}
+  {round&&snapshot&&<KillCard onReplay={showReview} round={round} own={own} revealed={snapshot.events} complete={complete} nick={nick}/>}
  </section>
  </>}
  </div>;

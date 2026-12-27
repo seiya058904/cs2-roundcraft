@@ -40,7 +40,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/media/match-desktop.png" width="920" alt="Actual CS2 Roundcraft desktop match interface with tactical controls, mirrored five-player team boards, equipment and score" />
+  <img src="docs/media/match-desktop.png" width="920" alt="Nuke at eleven seconds with the firing line from upper A into Hut, numbered players, and commentary" />
   <br>
   <sub>THE MATCH COMMAND DESK · ACTUAL GAMEPLAY CAPTURE</sub>
 </p>
@@ -79,9 +79,9 @@ Different ways to use the same round engine, from a single quick decision to an 
 <p align="center"><code>SET THE PLAN &nbsp;→&nbsp; EXECUTE THE ROUND &nbsp;→&nbsp; READ THE EVENTS &nbsp;→&nbsp; ADAPT</code></p>
 
 1. **Take command.** Jump straight into a Vitality vs FURIA series, create a seeded sandbox match, or take charge of a club.
-2. **Make the call.** Choose a tactical preset, purchase policy and risk level. Expand positioning and phase controls when you want more detail.
-3. **Run the round.** Follow Chinese commentary alongside the evolving scoreboard, player health, equipment and event record.
-4. **Learn and adjust.** Review the tactical breakdown and event ledger, call a coach timeout when available, and plan the next round.
+2. **Make the call.** Open 图上布阵 (plan on the map), select a player, then choose a highlighted region. Check the route, travel estimate and sight lines. Apply to switch to manual command. You can still adjust purchases, risk and phase rules before executing.
+3. **Run the round.** Follow the numbered players on the tactical map alongside Chinese commentary. Amber circles attack and blue squares defend. Arrows show movement orders. Markers change regions on arrival.
+4. **Learn and adjust.** Click a kill or open 走位回放 (movement replay). Step through a trade, follow an individual route, then compare assigned destinations with recorded arrivals after the round. The replay stops where the broadcast left off.
 
 You control decisions, not individual mouse aim. **Automatic batches let the AI make subsequent decisions**; they are not a recording of repeated manual commands. For reproducibility, keep the same engine, data, seed, roster and decisions.
 
@@ -136,6 +136,8 @@ The broadcast is not a random set of match-themed lines pasted over a scoreboard
 | **Resolution** | The modeled plant, retake, elimination, save or timer outcome. |
 | **Review** | Event ledger and tactical evidence to inform the next choice. |
 
+The seven diagrams are original layouts of the game's connected regions. A crossing without a named region is not a junction. Sight lines are separate from walking routes. Travel estimates omit start delays, waiting and combat. Replay groups quiet events and preserves separate stops for simultaneous kills and objective changes.
+
 Because the event stream is the source of truth, pausing or replaying narration does not reroll the round. A seeded scenario remains reproducible only when its engine version, data and decisions match.
 
 <a id="visuals-and-commentary"></a>
@@ -160,7 +162,7 @@ The observer interface is arranged around the decisions and their consequences: 
 <summary><strong>📱 View the narrow-screen match layout</strong></summary>
 
 <p align="center">
-  <img src="docs/media/match-mobile.png" width="390" alt="Actual narrow-screen match observer with compact player panels and commentary" />
+  <img src="docs/media/match-mobile.png" width="390" alt="Narrow-screen match observer with the tactical map above commentary and both lineups" />
 </p>
 
 The layout was exercised in automated Chromium checks at 390, 1024, 1280 and 1440 pixels. This is not a claim of full physical-phone, Safari or Firefox certification.
@@ -259,6 +261,7 @@ Further simulation experiments are available with `npm run sim:stress`, `npm run
 | [`src/domain/`](src/domain/) | Match rules, tactics, economy, careers, replay and save validation |
 | [`src/MatchCommand.tsx`](src/MatchCommand.tsx) | Tactical commands and round execution |
 | [`src/MatchView.tsx`](src/MatchView.tsx) | Observer, narration and replay |
+| [`src/match/MapRoom.tsx`](src/match/MapRoom.tsx) | Opening routes, player tracking and replay controls |
 | [`src/MatchRoster.tsx`](src/MatchRoster.tsx) | Mirrored player/equipment display |
 | [`src/simulation.worker.ts`](src/simulation.worker.ts) | Background simulation and safe cancellation |
 | [`src/storage.ts`](src/storage.ts) | IndexedDB saves and recovery |

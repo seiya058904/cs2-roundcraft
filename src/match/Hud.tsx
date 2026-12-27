@@ -105,15 +105,16 @@ export function WinCard({round,own,revealed,complete,names,context}:{round:Round
  </section>;
 }
 
-export function KillCard({round,own,revealed,complete,nick}:{round:RoundResult;own:TeamIndex;revealed:readonly RoundEvent[];complete:boolean;nick:(id?:string)=>string}){
+export function KillCard({round,own,revealed,complete,nick,onReplay}:{onReplay:(id:string)=>void;round:RoundResult;own:TeamIndex;revealed:readonly RoundEvent[];complete:boolean;nick:(id?:string)=>string}){
  const items=useMemo(()=>killFeed(round,revealed),[round,revealed]);
  const mvp=complete?roundMvp(round):null,highlights=complete?roundHighlights(round).filter(h=>h.kind!=='entry'):[];
  const listRef=useRef<HTMLOListElement>(null);const motion=useMotionEnabled();
  useGSAP(()=>{if(!motion||!listRef.current?.firstElementChild)return;gsap.from(listRef.current.firstElementChild,{x:-16,opacity:0,duration:.35,ease:'power3.out',clearProps:'transform,opacity'});},{dependencies:[items.length,motion]});
  const side=(id:string)=>round.initial.find(f=>f.id===id)?.side;
  return <section className="hud-card kill-card" aria-label="击杀信息">
-  <header className="hud-card-head"><h3>击杀信息</h3><span>{items.length} 次击杀</span></header>
+  <header className="hud-card-head"><h3>击杀信息</h3><span>{items.length} 次击杀{items.length>0&&' · 点选回看'}</span></header>
   {items.length?<ol className="kill-feed" ref={listRef}>{items.map(k=><li key={k.id} className={`kf-row ${k.actorTeam===own?'by-own':'by-enemy'}`}>
+   <button className="kf-open" onClick={()=>onReplay(k.id)} aria-label={`回看 ${k.at} 秒 ${nick(k.actor)} 击杀 ${nick(k.target)}`}/>
    <span className={`kf-name ${sideClass(side(k.actor))}`}>{nick(k.actor)}</span>
    <span className="kf-weapon">{k.utility?<GearIcon kind={k.weapon==='HE'?'he':'fire'} label={k.weapon==='HE'?'手雷':'燃烧'} side={side(k.actor)}/>:<WeaponIcon weapon={k.weapon}/>}{k.headshot&&<HeadshotIcon/>}{k.throughSmoke&&<em className="kf-tag">穿烟</em>}</span>
    <span className={`kf-name victim ${sideClass(side(k.target))}`}>{nick(k.target)}</span>

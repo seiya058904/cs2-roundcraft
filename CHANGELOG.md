@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-27 — Tactical map and movement replay
+
+- Plan opening positions on all seven region diagrams. Preview shortest routes and standard sight lines, then apply the draft to the existing manual controls.
+- Watch player positions and combat alongside the commentary. Open a kill at its exact event, trace one player, or step through already revealed objective changes. After settlement, compare assignments with recorded arrivals.
+- Small screens show the map and current caption before the mirrored rosters. The simulation, save format and storage keys are unchanged.
+
 ## 2026-11-09 — simulation initiative and match sessions
 
 - New matches use `causal-plans-v6`: canonical fighter storage order and seeded initiative for movement/pickups and utility remove persistent first-in-array advantages. Existing engines keep their exact events, random streams and commentary.

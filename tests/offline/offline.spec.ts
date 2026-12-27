@@ -5,6 +5,10 @@ test('生产版缓存完成后断网刷新、恢复、Worker 模拟',async({page
  await page.getByRole('button',{name:'快速开赛 · Vitality vs FURIA →'}).click();await page.getByRole('button',{name:'执行下一回合 →'}).click();await expect(page.getByText('回放第 1 回合',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'存档',exact:true}).click();await page.getByRole('button',{name:'保存',exact:true}).first().click();await expect(page.getByRole('status')).toContainText('已保存到槽位 1');
  await context.setOffline(true);await page.reload();await expect(page.getByRole('status')).toContainText('已恢复上次自动存档');await page.getByRole('button',{name:'比赛指挥台',exact:true}).click();await expect(page.getByText('回放第 1 回合',{exact:true})).toBeVisible();
+ await page.getByLabel('播报速度').selectOption('0');
+ await page.getByRole('button',{name:'走位回放',exact:true}).click();
+ await expect(page.getByRole('dialog').locator('.map-zone')).toHaveCount(11);
+ await page.getByRole('dialog').getByRole('button',{name:'关闭',exact:true}).click();
  const equipment=await page.evaluate(async()=>{
   const cacheName=(await caches.keys()).find(name=>name.startsWith('ctm-assets-'))!;
   const urls=(await (await caches.open(cacheName)).keys()).map(request=>request.url).filter(url=>url.endsWith('.svg'));

@@ -27,9 +27,9 @@ export function decisionForMode(mode:CommandMode,manual:Decision,side:Side,plann
 export function loadCommandMode():CommandMode{try{const v=localStorage.getItem('ctm-command-mode');return COMMAND_MODES.some(([id])=>id===v)?v as CommandMode:'balanced';}catch{return 'balanced';}}
 
 const BUYS:[BuyPolicy,string,string][]=[['auto','自动','自动计划：按经济纪律选择购买'],['eco','经济局','经济局 · 不购买'],['halfBuy','半起','半起 · 留 $2000'],['forceBuy','强起','强起：用尽现金'],['fullBuy','全起','尽量全起'],['awpPriority','主狙优先','优先主狙']];
-type Props={match:Series;side:Side;own:TeamIndex;map:GameMap;decision:Decision;busy:boolean;conceal:boolean;mode:CommandMode;onMode:(mode:CommandMode)=>void;autoplay:boolean;onAutoplay:(on:boolean)=>void;autoplayNote?:string;update:(d:Partial<Decision>)=>void;onExecute:()=>void;onRound:(d?:Decision,count?:number)=>void;onBatch:(limit:'map'|'series')=>void;onTimeout:(kind:TimeoutEffect['kind'])=>void};
-export function MatchCommand({match,side,own,map,decision,busy,conceal,mode,onMode,autoplay,onAutoplay,autoplayNote,update,onExecute,onRound,onBatch,onTimeout}:Props){
- const [timeout,setTimeoutOpen]=useState(false),[sticky,setSticky]=useState(false),[drawer,setDrawer]=useState(true);const root=useRef<HTMLElement>(null),issued=useRef(false);
+type Props={onPlan?:()=>void;match:Series;side:Side;own:TeamIndex;map:GameMap;decision:Decision;busy:boolean;conceal:boolean;mode:CommandMode;onMode:(mode:CommandMode)=>void;autoplay:boolean;onAutoplay:(on:boolean)=>void;autoplayNote?:string;update:(d:Partial<Decision>)=>void;onExecute:()=>void;onRound:(d?:Decision,count?:number)=>void;onBatch:(limit:'map'|'series')=>void;onTimeout:(kind:TimeoutEffect['kind'])=>void};
+export function MatchCommand({onPlan,match,side,own,map,decision,busy,conceal,mode,onMode,autoplay,onAutoplay,autoplayNote,update,onExecute,onRound,onBatch,onTimeout}:Props){
+ const [timeout,setTimeoutOpen]=useState(false),[sticky,setSticky]=useState(false),[drawer,setDrawer]=useState(mode==='manual');const root=useRef<HTMLElement>(null),issued=useRef(false);
  const current=match.mapStates.at(-1)!,disabled=busy||(!conceal&&match.status!=='playing');
  useEffect(()=>{if(!root.current)return;const observer=new IntersectionObserver(([entry])=>setSticky(!entry.isIntersecting&&entry.boundingClientRect.bottom<0));observer.observe(root.current);return()=>observer.disconnect();},[]);
  useEffect(()=>{issued.current=false;},[match]);
@@ -37,6 +37,7 @@ export function MatchCommand({match,side,own,map,decision,busy,conceal,mode,onMo
  const tactics=TACTICS.filter(t=>t.side===side),active=TACTICS.find(t=>t.id===decision.tactic);
  const planned=PLANNED_ENGINES.includes(match.engineVersion??'');
  const mine=current.fighters.filter(f=>f.team===own),cash=mine.reduce((s,f)=>s+f.cash,0);
+ const assigned=Object.values(decision.positions??{}).filter(Boolean).length;
  const modeLabel=COMMAND_MODES.find(([id])=>id===mode)!;
  const title=mode==='manual'?(decision.strategy?STRATEGY_LABELS[decision.strategy]:active?.name):modeLabel[1];
  // Cash plus carried gear per player, on the same thresholds as the post-round economy outlook.
@@ -49,11 +50,12 @@ export function MatchCommand({match,side,own,map,decision,busy,conceal,mode,onMo
  <section className={`match-command ${side==='CT'?'side-ct':'side-t'} ${mode==='manual'?'is-manual':''}`} ref={root} aria-label="战术指令">
   <header className="command-heading">
    <h2>战术指令</h2><span className="side-badge">{conceal?'待揭示':SIDE_LABELS[side]}</span><span className="command-sub">{conceal?'回看期间不显示后续结算':match.status==='playing'?`下一回合 · 第 ${current.rounds.length+1} 回合`:'比赛已结束'}</span>
+   {onPlan&&<button className="plot-next" onClick={onPlan}>图上布阵</button>}
    <div className="batch-actions"><button disabled={disabled} onClick={()=>onRound(undefined,3)}>自动 3 回合</button><button disabled={disabled} onClick={()=>onBatch('map')}>模拟整图</button><button disabled={disabled} onClick={()=>onBatch('series')}>模拟 BO{match.bestOf}</button><button className={timeout?'open':''} disabled={conceal||busy||!canTimeout(current,own)||match.status!=='playing'} onClick={()=>{setTimeoutOpen(v=>!v);onAutoplay(false);}}>教练暂停 · {conceal?'待揭示':`${timeoutRemaining(current,own)} 次`}</button></div>
   </header>
   <div className="command-bar">
    <div className="mode-picker segmented" role="group" aria-label="指挥档位" ref={modeRef}><span className="indicator" aria-hidden="true"/>{COMMAND_MODES.map(([id,label,hint])=><button type="button" key={id} aria-pressed={mode===id} title={hint} disabled={disabled} onClick={()=>{onMode(id);if(id==='manual')setDrawer(true);}}>{label}</button>)}</div>
-   <p className="command-hint" aria-live="polite">{mode==='manual'?<><b>{title}</b>{decision.strategy?' · 购买后按装备选取预设':active?.description?` · ${active.description}`:''}</>:<><b>{modeLabel[1]}</b> · {modeLabel[2]}{conceal?' · 经济在回合揭示后显示':` · 队伍现金 $${cash.toLocaleString('en-US')} · ${expected}`}</>}</p>
+   <p className="command-hint" aria-live="polite">{mode==='manual'?<><b>{title}</b>{assigned>0&&<span> · 已布阵 {assigned} 人</span>}{decision.strategy?' · 购买后按装备选取预设':active?.description?` · ${active.description}`:''}</>:<><b>{modeLabel[1]}</b> · {modeLabel[2]}{conceal?' · 经济在回合揭示后显示':` · 队伍现金 $${cash.toLocaleString('en-US')} · ${expected}`}</>}</p>
    {mode==='manual'&&<button type="button" className="ghost drawer-toggle" aria-expanded={drawer} onClick={()=>setDrawer(v=>!v)}>{drawer?'收起手动设置':'展开手动设置'}</button>}
    <label className={`autoplay-toggle ${autoplay?'on':''}`} title="解说播完后按当前档位自动开下一回合；需要你选边、叫暂停或比赛结束时自动停下"><input type="checkbox" role="switch" checked={autoplay} disabled={disabled} onChange={e=>onAutoplay(e.target.checked)}/><span aria-hidden="true"/>连播</label>
    <button className="primary execute-round" disabled={disabled} onClick={execute}>执行下一回合 <span>→</span></button>

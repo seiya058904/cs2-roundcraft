@@ -26,7 +26,7 @@ export function Home({world,career,inMatch,busy,teamChoice,setTeamChoice,onQuick
   <div className="hero-copy">
    <p className="eyebrow">CS2 ROUNDCRAFT · 战术经理</p>
    <h1>每一回合，<br/><span className="accent">都值得一个好决策。</span></h1>
-   <p className="intro">接管真实阵容，配置战术、经济与五人站位。<br/>主解说与分析嘉宾按真实事件逐段解说，事件账本复盘每一次选择。</p>
+   <p className="intro">在图上布置五人开局，跟着解说看两队交锋。<br/>点一次击杀，回看谁先到位，谁错过了补枪。</p>
    <div className="button-row"><button className="primary hero-cta" disabled={busy} onClick={onQuickStart}>{inMatch?'返回正在进行的比赛':'快速开赛 · Vitality vs FURIA'} →</button><button onClick={onSandbox}>配置沙盒</button></div>
   </div>
   <div className="hero-card"><p className="hero-card-label">焦点对阵 · 快照数据</p><Matchup a={a} b={b}/></div>
