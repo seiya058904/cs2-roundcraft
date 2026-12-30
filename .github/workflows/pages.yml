@@ -25,7 +25,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --maxWorkers=2
+      - run: npm run data:validate
+      - run: npm run build
+
+  e2e-game:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -43,10 +57,31 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 5
           done
-      - run: npm test -- --maxWorkers=2
-      - run: npm run data:validate
+      - run: npx playwright test tests/e2e/game.spec.ts
+
+  e2e-rest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: |
+          # Wait for another apt process (a fresh runner often has one) instead of failing on its lock.
+          echo 'DPkg::Lock::Timeout "240";' | sudo tee /etc/apt/apt.conf.d/99-lock-timeout >/dev/null
+          for i in 1 2 3; do
+            timeout 300 npx playwright install --with-deps chromium && break
+            [ "$i" = 3 ] && exit 1
+            sleep 5
+          done
+      - run: |
+          mapfile -t specs < <(find tests/e2e -type f -name '*.spec.ts' ! -name 'game.spec.ts' | sort)
+          test "${#specs[@]}" -gt 0
+          npx playwright test --workers=2 "${specs[@]}"
       - run: npm run build
-      - run: npm run test:e2e
       - run: npm run test:offline
       - run: npm run test:pages
       - name: Configure Pages
@@ -57,9 +92,10 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: dist
+
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: verify
+    needs: [unit, e2e-game, e2e-rest]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
